@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Billium — Sales Reports & Export</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --canvas: #f4f6f9;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-muted: #eef2f6;
+  --sidebar-bg: #111827;
+  --sidebar-hover: #1f2937;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: #eef2ff;
+  --text: #0f172a;
+  --text-sec: #475569;
+  --text-muted: #64748b;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+}
+html, body {
+  width: 100%;
+  height: 100%;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background: var(--canvas);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+.tabular { font-variant-numeric: tabular-nums; }
+.mono { font-family: 'Consolas', 'Courier New', monospace; }
+.app-frame {
+  display: flex;
+  width: 100%;
+  height: 100vh;
+  min-height: 768px;
+  overflow: hidden;
+}
+.sidebar {
+  width: 224px;
+  flex-shrink: 0;
+  background: var(--sidebar-bg);
+  color: #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 12px;
+  border-right: 1px solid #1e293b;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px 16px;
+  border-bottom: 1px solid #1f2937;
+  margin-bottom: 14px;
+}
+.brand-logo {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #fff;
+  font-size: 17px;
+}
+.brand-name { font-size: 16px; font-weight: 700; color: #fff; letter-spacing: -0.01em; }
+.brand-sub { font-size: 11px; color: #94a3b8; }
+.nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  color: #cbd5e1;
+  text-decoration: none;
+  font-weight: 500;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+}
+.nav-item:hover { background: var(--sidebar-hover); color: #fff; }
+.nav-item.active { background: var(--primary); color: #fff; font-weight: 600; }
+.nav-footer {
+  border-top: 1px solid #1f2937;
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kds-launch-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 1px solid #334155;
+  color: #f8fafc;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+}
+.kds-launch-btn:hover { background: #1e293b; }
+.main-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+}
+.topbar {
+  height: 58px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 24px;
+  flex-shrink: 0;
+}
+.topbar-left { display: flex; align-items: center; gap: 12px; }
+.topbar-title { font-size: 18px; font-weight: 700; color: var(--text); }
+.topbar-sub { font-size: 12px; color: var(--text-muted); }
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.pill-demo { background: var(--warning-soft); color: var(--warning); border: 1px solid #fde68a; }
+.pill-ok { background: var(--success-soft); color: var(--success); border: 1px solid #bbf7d0; }
+.pill-info { background: var(--primary-soft); color: var(--primary); border: 1px solid #c7d2fe; }
+.pill-danger { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
+.pill-neutral { background: var(--surface-muted); color: var(--text-sec); border: 1px solid var(--border); }
+.content {
+  flex: 1;
+  padding: 20px 24px;
+  overflow-y: auto;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 18px 20px;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+.btn-sm { min-height: 36px; padding: 0 12px; font-size: 12.5px; }
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-success { background: #16a34a; color: #fff; }
+.btn-amber { background: #d97706; color: #fff; }
+.btn-danger { background: #dc2626; color: #fff; }
+.btn-outline { background: #fff; border-color: var(--border-strong); color: var(--text); }
+.btn-soft { background: var(--primary-soft); color: var(--primary); }
+.input, .select {
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 13.5px;
+  color: var(--text);
+  background: #fff;
+  width: 100%;
+}
+.table { width: 100%; border-collapse: collapse; }
+.table th {
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 10px 12px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+.table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13.5px;
+}
+
+</style>
+</head>
+<body>
+  <div class="app-frame">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-logo">B</div>
+        <div>
+          <div class="brand-name">Sunrise Cafe</div>
+          <div class="brand-sub">Billium Desktop v1.0</div>
+        </div>
+      </div>
+      <nav class="nav-list">
+        
+    <button class="nav-item " data-route="dashboard">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg> <span>Dashboard</span>
+    </button>
+  
+    <button class="nav-item " data-route="pos">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M6 22h12M12 18v4M6 9h4M14 9h4M6 13h12"/></svg> <span>POS Billing</span>
+    </button>
+  
+    <button class="nav-item " data-route="menu">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg> <span>Menu</span>
+    </button>
+  
+    <button class="nav-item " data-route="history">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg> <span>History</span>
+    </button>
+  
+    <button class="nav-item active" data-route="report">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg> <span>Report</span>
+    </button>
+  
+    <button class="nav-item " data-route="settings">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.78 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg> <span>Settings</span>
+    </button>
+  
+    <button class="nav-item " data-route="help">
+      <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> <span>Help & Guide</span>
+    </button>
+  
+      </nav>
+      <div class="nav-footer">
+        <button class="kds-launch-btn" data-route="kds">
+          <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg> <span>Open KDS Window</span>
+        </button>
+      </div>
+    </aside>
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div>
+            <div class="topbar-title">Sales Reports & Export</div>
+            <div class="topbar-sub">Daily or monthly item-wise sales breakdown exported directly to your Storage Directory</div>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <span class="pill pill-ok">Shift #14 Open</span>
+          <span class="pill pill-demo">Billium Demo</span>
+          
+          <span class="pill pill-neutral tabular">02 Dec 2026 • 09:30</span>
+        </div>
+      </header>
+      <main class="content">
+        
+    <div class="card" style="margin-bottom:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;">
+        <div style="display:flex;gap:12px;align-items:center;">
+          <div>
+            <label style="font-size:11px;font-weight:600;color:var(--text-sec);display:block;">Monthly Report</label>
+            <select class="select" style="width:200px;"><option>December 2026</option><option>November 2026</option></select>
+          </div>
+          <div>
+            <label style="font-size:11px;font-weight:600;color:var(--text-sec);display:block;">Or Daily Date</label>
+            <input class="input" type="date" value="2026-12-02" style="width:170px;">
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-outline">Export CSV</button>
+          <button class="btn btn-primary">Export PDF Report</button>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;margin-bottom:18px;">
+        <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:16px;">
+          <div style="font-size:12px;font-weight:700;color:#1e40af;">TOTAL REVENUE</div>
+          <div class="tabular" style="font-size:28px;font-weight:800;color:#1e3a8a;margin-top:4px;">₹18,460.00</div>
+        </div>
+        <div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:10px;padding:16px;">
+          <div style="font-size:12px;font-weight:700;color:#166534;">TOTAL ITEMS SOLD</div>
+          <div class="tabular" style="font-size:28px;font-weight:800;color:#14532d;margin-top:4px;">248</div>
+        </div>
+        <div style="background:var(--surface-subtle);border:1px solid var(--border);border-radius:10px;padding:16px;">
+          <div style="font-size:12px;font-weight:700;color:var(--text-sec);">EXPORT DIRECTORY</div>
+          <div class="mono" style="font-size:12.5px;margin-top:8px;color:var(--text);">D:\BilliumExports\</div>
+        </div>
+      </div>
+
+      <h3 style="font-size:16px;font-weight:700;margin-bottom:10px;">Item-wise Sales Breakdown</h3>
+      <table class="table">
+        <thead>
+          <tr><th>Item Name (Variant)</th><th style="text-align:right;">Quantity Sold</th><th style="text-align:right;">Total Value</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Masala Chai (Regular)</td><td class="tabular" style="text-align:right;font-weight:700;">78</td><td class="tabular" style="text-align:right;">₹2,340.00</td></tr>
+          <tr><td>Cold Coffee (Large)</td><td class="tabular" style="text-align:right;font-weight:700;">46</td><td class="tabular" style="text-align:right;">₹4,140.00</td></tr>
+          <tr><td>Paneer Tikka Sandwich (Regular)</td><td class="tabular" style="text-align:right;font-weight:700;">34</td><td class="tabular" style="text-align:right;">₹4,420.00</td></tr>
+          <tr><td>Veg Masala Maggi (Full)</td><td class="tabular" style="text-align:right;font-weight:700;">29</td><td class="tabular" style="text-align:right;">₹2,320.00</td></tr>
+          <tr><td>Cheese Garlic Bread</td><td class="tabular" style="text-align:right;font-weight:700;">24</td><td class="tabular" style="text-align:right;">₹2,640.00</td></tr>
+        </tbody>
+      </table>
+    </div>
+    
+      </main>
+    </div>
+  </div>
+</body>
+</html>

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Billium Desktop Prototype — 11 Screens</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="proto-layout">
+    <aside class="proto-rail">
+      <div class="proto-brand">
+        <div class="proto-logo">B</div>
+        <div>
+          <div class="proto-name">Billium Prototype</div>
+          <div class="proto-meta">11 Desktop Screens (1366×768)</div>
+        </div>
+      </div>
+
+      <div class="proto-section-label">Screens</div>
+      <nav id="screen-nav" class="proto-nav"></nav>
+
+      <div class="proto-footer">
+        <div class="proto-tip">
+          Click buttons inside the screen preview or use the rail to switch views.
+        </div>
+        <div class="proto-links">
+          <a id="open-raw-link" href="#" target="_blank">Open raw code.html</a>
+          <a id="open-png-link" href="#" target="_blank">View screen.png</a>
+        </div>
+      </div>
+    </aside>
+
+    <main class="proto-stage">
+      <div class="stage-bar">
+        <div>
+          <strong id="stage-title">POS Order Entry</strong>
+          <span id="stage-folder" class="stage-folder">03_pos_order_entry</span>
+        </div>
+        <div class="stage-controls">
+          <span id="stage-status" class="stage-badge">Offline Desktop Preview</span>
+          <button id="fit-toggle-btn" class="stage-btn">Fit to Window</button>
+        </div>
+      </div>
+
+      <div class="stage-viewport" id="stage-viewport">
+        <div class="desktop-frame-shell" id="desktop-frame-shell">
+          <iframe id="screen-frame" title="Billium Screen Preview"></iframe>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="proto-toast" class="proto-toast"></div>
+
+  <script src="frames-data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
