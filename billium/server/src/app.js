@@ -10,6 +10,7 @@ const { MongoUserStore } = require('./store/mongoUserStore');
 const { connectMongo, getMongoStatus } = require('./db/mongo');
 const { createAuthService } = require('./services/authService');
 const { createConsoleMailer } = require('./services/mailService');
+const { createRazorpayService } = require('./services/razorpayService');
 const { createRequireAuth } = require('./middleware/requireAuth');
 const { createRateLimiter } = require('./middleware/rateLimit');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
@@ -33,6 +34,7 @@ function mergeConfig(overrides = {}) {
     jwt: { ...baseConfig.jwt, ...customJwt, secret: resolvedSecret },
     reset: { ...baseConfig.reset, ...(overrides.reset || {}) },
     email: { ...baseConfig.email, ...(overrides.email || {}) },
+    razorpay: { ...baseConfig.razorpay, ...(overrides.razorpay || {}) },
     rateLimit: { ...baseConfig.rateLimit, ...(overrides.rateLimit || {}) }
   };
 }
@@ -51,8 +53,65 @@ async function createApp(options = {}) {
       store = await new UserStore(config.dataDir).init();
     }
   }
+  const streamsByUser = new Map();
+  const sessionHub = {
+    register(userId, sid, res) {
+      const uid = String(userId);
+      if (!streamsByUser.has(uid)) streamsByUser.set(uid, new Set());
+      const bucket = streamsByUser.get(uid);
+      const pingTimer = setInterval(() => {
+        try { res.write(': ping\n\n'); } catch (_) {}
+      }, 25000);
+      if (typeof pingTimer.unref === 'function') pingTimer.unref();
+      const entry = { sid: String(sid || ''), res, pingTimer };
+      bucket.add(entry);
+      const cleanup = () => {
+        clearInterval(pingTimer);
+        bucket.delete(entry);
+        if (bucket.size === 0) streamsByUser.delete(uid);
+      };
+      res.on('close', cleanup);
+      res.on('error', cleanup);
+    },
+    notifySessionChange({ userId, activeSessionId, reason }) {
+      const uid = String(userId);
+      const bucket = streamsByUser.get(uid);
+      if (!bucket) return;
+      const payload = JSON.stringify({
+        code: reason || 'SESSION_SUPERSEDED',
+        message: 'Logged out because this account was signed in on another computer.'
+      });
+      for (const entry of Array.from(bucket)) {
+        if (activeSessionId && entry.sid === String(activeSessionId)) continue;
+        clearInterval(entry.pingTimer);
+        bucket.delete(entry);
+        try {
+          entry.res.write(`event: session-revoked\ndata: ${payload}\n\n`);
+        } catch (_) {}
+        try { entry.res.end(); } catch (_) {}
+      }
+      if (bucket.size === 0) streamsByUser.delete(uid);
+    },
+    closeAll() {
+      for (const bucket of streamsByUser.values()) {
+        for (const entry of bucket) {
+          clearInterval(entry.pingTimer);
+          try { entry.res.end(); } catch (_) {}
+        }
+      }
+      streamsByUser.clear();
+    }
+  };
+
   const mailer = options.mailer || createConsoleMailer({ dataDir: config.dataDir });
-  const auth = createAuthService({ store, config, mailer });
+  const razorpay = options.razorpay || createRazorpayService({ config, fetchImpl: options.razorpayFetch });
+  const auth = createAuthService({
+    store,
+    config,
+    mailer,
+    razorpay,
+    onSessionChange: (evt) => sessionHub.notifySessionChange(evt)
+  });
   const requireAuth = createRequireAuth({ store, jwtConfig: config.jwt });
   const rateLimit =
     options.rateLimit === false
@@ -94,7 +153,10 @@ async function createApp(options = {}) {
     });
   });
 
-  app.use('/api/auth', createAuthRouter({ auth, requireAuth, rateLimit }));
+  app.use(
+    '/api/auth',
+    createAuthRouter({ auth, requireAuth, rateLimit, sessionHub, store, jwtConfig: config.jwt })
+  );
   app.use('/api/subscription', createSubscriptionRouter({ auth, requireAuth }));
 
   // Unknown API routes keep the JSON envelope; everything else is static.
@@ -109,7 +171,7 @@ async function createApp(options = {}) {
   app.use(notFound);
   app.use(errorHandler);
 
-  return { app, auth, store, config };
+  return { app, auth, store, config, sessionHub };
 }
 
 module.exports = { createApp, mergeConfig };

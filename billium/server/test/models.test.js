@@ -49,6 +49,9 @@ test('Signup, Login, and Subscription Mongoose schemas validate cleanly', async 
   const monthly = computeSubscriptionTimestamps('pro-monthly', now);
   assert.equal(monthly.expiresAt.getTime() - monthly.startedAt.getTime(), 30 * DAY_MS);
 
+  const quarterly = computeSubscriptionTimestamps('pro-quarterly', now);
+  assert.equal(quarterly.expiresAt.getTime() - quarterly.startedAt.getTime(), 90 * DAY_MS);
+
   const yearly = computeSubscriptionTimestamps('pro-yearly', now);
   assert.equal(yearly.expiresAt.getTime() - yearly.startedAt.getTime(), 365 * DAY_MS);
 

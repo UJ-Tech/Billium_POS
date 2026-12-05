@@ -376,20 +376,20 @@ body {
       </form>
 
       <div id="subscription-panel" class="hidden" style="margin-top:16px;border-top:1px solid var(--border);padding-top:16px;">
-        <div style="font-size:15px;font-weight:700;color:var(--danger);margin-bottom:4px;">5-Day Trial Expired</div>
-        <p style="font-size:13px;color:var(--text-sec);margin-bottom:8px;">Your 5-day trial has ended. Choose a subscription plan to continue using all Billium features:</p>
+        <div id="sub-panel-title" style="font-size:15px;font-weight:700;color:var(--danger);margin-bottom:4px;">5-Day Trial Expired</div>
+        <p id="sub-panel-desc" style="font-size:13px;color:var(--text-sec);margin-bottom:8px;">Your 5-day trial has ended. Choose a subscription plan to continue using all Billium features:</p>
         <div class="sub-plans">
-          <button type="button" class="plan-btn" data-subscribe-plan="pro-monthly">
-            <span><strong>Monthly Pro</strong><br><span style="font-size:12px;color:var(--text-sec);">Full POS + KDS + Exports</span></span>
-            <strong style="color:var(--primary);">₹499 / mo</strong>
+          <button type="button" class="plan-btn" data-subscribe-plan="pro-quarterly">
+            <span><strong>3 Month Plan</strong><br><span style="font-size:12px;color:var(--text-sec);">90 Days • Full POS + KDS + Exports</span></span>
+            <strong style="color:var(--primary);">₹1,299 / 3 mo</strong>
           </button>
           <button type="button" class="plan-btn" data-subscribe-plan="pro-yearly">
-            <span><strong>Yearly Pro</strong><br><span style="font-size:12px;color:var(--text-sec);">Save 33% • Priority Support</span></span>
+            <span><strong>1 Year Plan</strong><br><span style="font-size:12px;color:var(--text-sec);">365 Days • Best Value + Priority Support</span></span>
             <strong style="color:var(--primary);">₹3,999 / yr</strong>
           </button>
-          <button type="button" class="plan-btn" data-subscribe-plan="lifetime-pc">
-            <span><strong>One-Time PC License</strong><br><span style="font-size:12px;color:var(--text-sec);">Permanent desktop entitlement</span></span>
-            <strong style="color:var(--success);">₹7,999</strong>
+          <button type="button" class="plan-btn" disabled aria-disabled="true" style="opacity:0.62;cursor:not-allowed;background:var(--surface-subtle);">
+            <span><strong>Lifetime Plan</strong><br><span style="font-size:12px;color:var(--text-sec);">One-time desktop entitlement</span></span>
+            <span class="pill pill-neutral" style="padding:3px 9px;font-size:11px;">Coming Soon</span>
           </button>
         </div>
       </div>

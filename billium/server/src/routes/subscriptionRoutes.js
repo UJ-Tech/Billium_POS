@@ -8,7 +8,24 @@ function createSubscriptionRouter({ auth, requireAuth }) {
   const router = express.Router();
 
   router.get('/plans', asyncRoute(async (_req, res) => sendResult(res, auth.listPlans())));
-  
+
+  router.get(
+    '/razorpay/config',
+    asyncRoute(async (_req, res) => sendResult(res, auth.getPaymentConfig()))
+  );
+
+  router.post(
+    '/razorpay/create-order',
+    requireAuth,
+    asyncRoute(async (req, res) => sendResult(res, await auth.createSubscriptionOrder(req.user, req.body || {})))
+  );
+
+  router.post(
+    '/razorpay/verify',
+    requireAuth,
+    asyncRoute(async (req, res) => sendResult(res, await auth.verifySubscriptionPayment(req.user, req.body || {})))
+  );
+
   router.get(
     '/status',
     requireAuth,

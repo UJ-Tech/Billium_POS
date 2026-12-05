@@ -37,13 +37,14 @@ function makeClient(base) {
 
 test('Billium auth server end-to-end', async (t) => {
   const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'billium-auth-'));
-  const { app } = await createApp({
+  const { app, store, sessionHub } = await createApp({
     config: {
       dataDir,
       publicBaseUrl: 'http://localhost:4310',
       jwt: { secret: 'test-secret-please-change-0123456789abcdef', tokenTtlDays: 7 },
       reset: { tokenTtlDays: 7, exposeToken: true },
-      email: { strictProvider: false }
+      email: { strictProvider: false },
+      razorpay: { keyId: '', keySecret: '', currency: 'INR' }
     },
     rateLimit: false
   });
@@ -52,6 +53,7 @@ test('Billium auth server end-to-end', async (t) => {
   const api = makeClient(base);
 
   t.after(async () => {
+    if (sessionHub) sessionHub.closeAll();
     await new Promise((resolve) => server.close(resolve));
     await fs.rm(dataDir, { recursive: true, force: true });
   });
@@ -258,13 +260,15 @@ test('Billium auth server end-to-end', async (t) => {
     const prevEnv = process.env.NODE_ENV;
     process.env.NODE_ENV = 'development';
     const restartDir = await fs.mkdtemp(path.join(os.tmpdir(), 'billium-restart-'));
+    let srv1 = null;
+    let srv2 = null;
     try {
       const secretRun1 = resolveJwtSecret(restartDir);
       const secretRun2 = resolveJwtSecret(restartDir);
       assert.equal(secretRun1, secretRun2, 'persistent jwt-secret.key reused across restarts');
 
       const app1 = await createApp({ config: { dataDir: restartDir, useMongo: false }, rateLimit: false });
-      const srv1 = await listen(app1.app);
+      srv1 = await listen(app1.app);
       const client1 = makeClient(srv1.base);
 
       const su = await client1('/api/auth/signup', {
@@ -273,10 +277,11 @@ test('Billium auth server end-to-end', async (t) => {
       assert.equal(su.status, 201);
       const savedToken = su.json.data.token;
       await new Promise((resolve) => srv1.server.close(resolve));
+      srv1 = null;
 
       // Simulate restarting the server with the same dataDir (reading the persisted key)
       const app2 = await createApp({ config: { dataDir: restartDir, useMongo: false }, rateLimit: false });
-      const srv2 = await listen(app2.app);
+      srv2 = await listen(app2.app);
       const client2 = makeClient(srv2.base);
 
       const resumed = await client2('/api/auth/session', { token: savedToken });
@@ -287,11 +292,237 @@ test('Billium auth server end-to-end', async (t) => {
       const expMs = Date.parse(resumed.json.data.expiresAt);
       const issuedMs = Date.parse(resumed.json.data.issuedAt);
       assert.ok(Math.abs(expMs - issuedMs - 7 * DAY_MS) < 5000, 'renewed token has 7-day TTL');
-
-      await new Promise((resolve) => srv2.server.close(resolve));
     } finally {
+      if (srv1) await new Promise((resolve) => srv1.server.close(resolve));
+      if (srv2) await new Promise((resolve) => srv2.server.close(resolve));
       process.env.NODE_ENV = prevEnv;
       await fs.rm(restartDir, { recursive: true, force: true });
     }
+  });
+
+  await t.test('expired 5-day trial and expired paid subscription report exact expired status and unlock upon renewal', async () => {
+    const expSignup = await api('/api/auth/signup', {
+      body: { name: 'Expiry Demo', email: 'expiry@gmail.com', password: 'Billium123' }
+    });
+    assert.equal(expSignup.status, 201);
+    const uid = expSignup.json.data.user.id;
+
+    // 1. Force 5-day trial expiry in the past
+    await store.mutate(uid, (u) => {
+      u.trialExpiresAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    });
+    const trialLogin = await api('/api/auth/login', {
+      body: { email: 'expiry@gmail.com', password: 'Billium123' }
+    });
+    assert.equal(trialLogin.status, 200);
+    assert.equal(trialLogin.json.data.subscription.status, 'expired');
+    assert.equal(trialLogin.json.data.subscription.plan, 'trial-5-day');
+    assert.equal(trialLogin.json.data.subscription.expired, true);
+    assert.equal(trialLogin.json.data.subscription.daysRemaining, 0);
+
+    // 2. Subscribe to Monthly Pro, then force subscription end in the past
+    const subRes = await api('/api/subscription/subscribe', {
+      token: trialLogin.json.data.token,
+      body: { plan: 'pro-monthly' }
+    });
+    assert.equal(subRes.status, 200);
+    assert.equal(subRes.json.data.subscription.status, 'active');
+
+    await store.mutate(uid, (u) => {
+      u.subscriptionExpiresAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    });
+    const subEndedSession = await api('/api/auth/session', {
+      token: trialLogin.json.data.token
+    });
+    assert.equal(subEndedSession.status, 200);
+    assert.equal(subEndedSession.json.data.subscription.status, 'expired');
+    assert.equal(subEndedSession.json.data.subscription.plan, 'pro-monthly');
+    assert.equal(subEndedSession.json.data.subscription.planLabel, 'Monthly Pro');
+    assert.equal(subEndedSession.json.data.subscription.expired, true);
+    assert.equal(subEndedSession.json.data.subscription.daysRemaining, 0);
+
+    // 3. Renew with 3 Month Plan (90 days) and verify Lifetime Plan is marked Coming Soon
+    const quarterlyRes = await api('/api/subscription/subscribe', {
+      token: trialLogin.json.data.token,
+      body: { plan: 'pro-quarterly' }
+    });
+    assert.equal(quarterlyRes.status, 200);
+    assert.equal(quarterlyRes.json.data.subscription.status, 'active');
+    assert.equal(quarterlyRes.json.data.subscription.plan, 'pro-quarterly');
+    assert.equal(quarterlyRes.json.data.subscription.planLabel, '3 Month Plan');
+    assert.equal(quarterlyRes.json.data.subscription.daysRemaining, 90);
+
+    const lifetimeRes = await api('/api/subscription/subscribe', {
+      token: trialLogin.json.data.token,
+      body: { plan: 'lifetime-pc' }
+    });
+    assert.equal(lifetimeRes.status, 400);
+    assert.equal(lifetimeRes.json.error.code, 'PLAN_COMING_SOON');
+  });
+
+  await t.test('razorpay create-order requires keys and verify activates subscription via HMAC-SHA256', async () => {
+    // 1. Unconfigured app reports configured: false and blocks create-order cleanly
+    const cfgBefore = await api('/api/subscription/razorpay/config');
+    assert.equal(cfgBefore.status, 200);
+    assert.equal(cfgBefore.json.data.configured, false);
+    assert.equal(cfgBefore.json.data.keyId, null);
+
+    // 2. App with manual Razorpay keys + stubbed Razorpay Orders HTTP fetch
+    const crypto = require('crypto');
+    const rzpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'billium-rzp-'));
+    const testKeyId = 'rzp_test_billium_key';
+    const testKeySecret = 'rzp_secret_for_unit_tests_only';
+    const fakeOrderId = 'order_test_90days_01';
+
+    const rzpApp = await createApp({
+      config: {
+        dataDir: rzpDir,
+        useMongo: false,
+        razorpay: { keyId: testKeyId, keySecret: testKeySecret, currency: 'INR' }
+      },
+      rateLimit: false,
+      razorpayFetch: async (url, init) => {
+        assert.equal(url, 'https://api.razorpay.com/v1/orders');
+        const body = JSON.parse(init.body);
+        assert.equal(body.amount, 129900);
+        assert.equal(body.currency, 'INR');
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: fakeOrderId,
+            amount: body.amount,
+            currency: body.currency,
+            receipt: body.receipt,
+            status: 'created'
+          })
+        };
+      }
+    });
+
+    const rzpSrv = await listen(rzpApp.app);
+    const rzpClient = makeClient(rzpSrv.base);
+    try {
+      const cfg = await rzpClient('/api/subscription/razorpay/config');
+      assert.equal(cfg.status, 200);
+      assert.equal(cfg.json.data.configured, true);
+      assert.equal(cfg.json.data.keyId, testKeyId);
+      assert.equal(cfg.json.data.keySecret, undefined);
+
+      const su = await rzpClient('/api/auth/signup', {
+        body: { name: 'Razorpay Buyer', email: 'buyer@gmail.com', password: 'Billium123' }
+      });
+      const buyerToken = su.json.data.token;
+
+      const orderRes = await rzpClient('/api/subscription/razorpay/create-order', {
+        token: buyerToken,
+        body: { plan: 'pro-quarterly' }
+      });
+      assert.equal(orderRes.status, 200);
+      assert.equal(orderRes.json.data.orderId, fakeOrderId);
+      assert.equal(orderRes.json.data.amount, 129900);
+      assert.equal(orderRes.json.data.keyId, testKeyId);
+
+      // Tampered signature must fail
+      const badVerify = await rzpClient('/api/subscription/razorpay/verify', {
+        token: buyerToken,
+        body: {
+          plan: 'pro-quarterly',
+          razorpay_order_id: fakeOrderId,
+          razorpay_payment_id: 'pay_test_001',
+          razorpay_signature: 'invalid_signature_hex'
+        }
+      });
+      assert.equal(badVerify.status, 400);
+      assert.equal(badVerify.json.error.code, 'PAYMENT_VERIFICATION_FAILED');
+
+      // Genuine HMAC-SHA256 signature must activate the 3 Month Plan
+      const paymentId = 'pay_test_001';
+      const validSig = crypto
+        .createHmac('sha256', testKeySecret)
+        .update(`${fakeOrderId}|${paymentId}`)
+        .digest('hex');
+
+      const goodVerify = await rzpClient('/api/subscription/razorpay/verify', {
+        token: buyerToken,
+        body: {
+          plan: 'pro-quarterly',
+          razorpay_order_id: fakeOrderId,
+          razorpay_payment_id: paymentId,
+          razorpay_signature: validSig
+        }
+      });
+      assert.equal(goodVerify.status, 200);
+      assert.equal(goodVerify.json.data.subscription.status, 'active');
+      assert.equal(goodVerify.json.data.subscription.plan, 'pro-quarterly');
+      assert.equal(goodVerify.json.data.subscription.planLabel, '3 Month Plan');
+      assert.equal(goodVerify.json.data.subscription.daysRemaining, 90);
+      assert.equal(goodVerify.json.data.record.paymentProvider, 'razorpay');
+      assert.equal(goodVerify.json.data.record.paymentStatus, 'paid');
+      assert.equal(goodVerify.json.data.record.razorpayOrderId, fakeOrderId);
+      assert.equal(goodVerify.json.data.record.razorpayPaymentId, paymentId);
+    } finally {
+      if (rzpApp && rzpApp.sessionHub) rzpApp.sessionHub.closeAll();
+      await new Promise((resolve) => rzpSrv.server.close(resolve));
+      await fs.rm(rzpDir, { recursive: true, force: true });
+    }
+  });
+
+  await t.test('single-computer session enforcement logs out previous PC immediately', async () => {
+    await api('/api/auth/signup', {
+      body: { name: 'Single PC User', email: 'singlepc@gmail.com', password: 'Billium123' }
+    });
+
+    // PC #1 logs in
+    const pc1Login = await api('/api/auth/login', {
+      body: { email: 'singlepc@gmail.com', password: 'Billium123' }
+    });
+    assert.equal(pc1Login.status, 200);
+    const pc1Token = pc1Login.json.data.token;
+
+    // PC #1 session is active and connected to real-time SSE stream
+    const pc1CheckBefore = await api('/api/auth/session-check', { token: pc1Token });
+    assert.equal(pc1CheckBefore.status, 200);
+    assert.equal(pc1CheckBefore.json.data.authenticated, true);
+
+    const streamRes = await fetch(base + '/api/auth/session-stream?token=' + encodeURIComponent(pc1Token));
+    assert.equal(streamRes.status, 200);
+    const reader = streamRes.body.getReader();
+    const decoder = new TextDecoder();
+    const firstChunk = await reader.read();
+    assert.match(decoder.decode(firstChunk.value), /event: ready/);
+
+    // PC #2 logs into the same account
+    const pc2Login = await api('/api/auth/login', {
+      body: { email: 'singlepc@gmail.com', password: 'Billium123' }
+    });
+    assert.equal(pc2Login.status, 200);
+    const pc2Token = pc2Login.json.data.token;
+
+    // PC #1's open SSE stream immediately receives session-revoked push
+    let revokedPayload = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (value) revokedPayload += decoder.decode(value, { stream: true });
+      if (done || revokedPayload.includes('session-revoked')) break;
+    }
+    assert.match(revokedPayload, /event: session-revoked/);
+    assert.match(revokedPayload, /SESSION_SUPERSEDED/);
+
+    // PC #1's API & session-check requests are immediately rejected with SESSION_SUPERSEDED
+    const pc1CheckAfter = await api('/api/auth/session-check', { token: pc1Token });
+    assert.equal(pc1CheckAfter.status, 401);
+    assert.equal(pc1CheckAfter.json.error.code, 'SESSION_SUPERSEDED');
+
+    const pc1SubAfter = await api('/api/subscription/status', { token: pc1Token });
+    assert.equal(pc1SubAfter.status, 401);
+    assert.equal(pc1SubAfter.json.error.code, 'SESSION_SUPERSEDED');
+
+    // PC #2's session remains active (even after sliding refresh)
+    const pc2Sess = await api('/api/auth/session', { token: pc2Token });
+    assert.equal(pc2Sess.status, 200);
+    assert.equal(pc2Sess.json.data.authenticated, true);
+    const pc2RefreshedCheck = await api('/api/auth/session-check', { token: pc2Sess.json.data.token });
+    assert.equal(pc2RefreshedCheck.status, 200);
   });
 });

@@ -73,6 +73,11 @@ const config = {
   email: {
     strictProvider: toBool(process.env.STRICT_MAIL_PROVIDER, false)
   },
+  razorpay: {
+    keyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
+    keySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),
+    currency: (process.env.RAZORPAY_CURRENCY || 'INR').trim().toUpperCase() || 'INR'
+  },
   publicBaseUrl: (process.env.PUBLIC_BASE_URL || `http://${process.env.HOST || '127.0.0.1'}:${toInt(process.env.PORT, 4310)}`).replace(/\/+$/, ''),
   rateLimit: {
     windowMs: toInt(process.env.RATE_LIMIT_WINDOW_MS, 15 * 60 * 1000),

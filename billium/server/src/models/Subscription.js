@@ -17,17 +17,24 @@ const SUBSCRIPTION_PLANS = Object.freeze({
     priceInr: 499,
     durationDays: 30
   },
+  'pro-quarterly': {
+    id: 'pro-quarterly',
+    label: '3 Month Plan',
+    priceInr: 1299,
+    durationDays: 90
+  },
   'pro-yearly': {
     id: 'pro-yearly',
-    label: 'Yearly Pro',
+    label: '1 Year Plan',
     priceInr: 3999,
     durationDays: 365
   },
   'lifetime-pc': {
     id: 'lifetime-pc',
-    label: 'One-Time PC License',
+    label: 'Lifetime Plan',
     priceInr: 7999,
-    durationDays: null
+    durationDays: null,
+    comingSoon: true
   }
 });
 
@@ -51,7 +58,7 @@ const subscriptionSchema = new mongoose.Schema(
     email: { type: String, required: true, lowercase: true, trim: true, index: true },
     plan: {
       type: String,
-      enum: ['trial-5-day', 'pro-monthly', 'pro-yearly', 'lifetime-pc'],
+      enum: ['trial-5-day', 'pro-monthly', 'pro-quarterly', 'pro-yearly', 'lifetime-pc'],
       required: true
     },
     planLabel: { type: String, required: true },
@@ -61,10 +68,23 @@ const subscriptionSchema = new mongoose.Schema(
     expiresAt: { type: Date, default: null },
     status: {
       type: String,
-      enum: ['trial', ' active', 'expired', 'cancelled'],
+      enum: ['trial', 'active', 'expired', 'cancelled'],
       required: true,
       default: 'active'
-    }
+    },
+    paymentProvider: {
+      type: String,
+      enum: ['free', 'razorpay', 'manual'],
+      default: 'free'
+    },
+    paymentStatus: {
+      type: String,
+      enum: ['none', 'created', 'paid', 'failed'],
+      default: 'none'
+    },
+    razorpayOrderId: { type: String, default: null, index: true },
+    razorpayPaymentId: { type: String, default: null, index: true },
+    razorpaySignature: { type: String, default: null }
   },
   {
     collection: 'subscriptions',

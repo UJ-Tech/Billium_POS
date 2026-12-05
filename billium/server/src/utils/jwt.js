@@ -16,7 +16,8 @@ function signAccessToken(user, jwtConfig) {
       sub: String(user.id),
       email: user.email,
       emailProvider: user.emailProvider ? user.emailProvider.id : 'other',
-      tv: Number(user.tokenVersion || 0)
+      tv: Number(user.tokenVersion || 0),
+      sid: user.activeSessionId || null
     },
     cfg.secret,
     {

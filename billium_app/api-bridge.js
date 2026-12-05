@@ -345,7 +345,8 @@
         const sessRes = await authGet('/api/auth/session', true);
         if (!sessRes || !sessRes.ok || !sessRes.data) {
           const code = sessRes && sessRes.error ? sessRes.error.code : '';
-          if (['TOKEN_EXPIRED', 'TOKEN_REVOKED', 'INVALID_TOKEN', 'UNAUTHENTICATED'].includes(code)) {
+          const msg = sessRes && sessRes.error ? sessRes.error.message : null;
+          if (['SESSION_SUPERSEDED', 'TOKEN_EXPIRED', 'TOKEN_REVOKED', 'INVALID_TOKEN', 'UNAUTHENTICATED'].includes(code)) {
             clearStoredSession();
           }
           return {
@@ -354,6 +355,8 @@
               authenticated: false,
               user: null,
               license: null,
+              reason: code || null,
+              message: msg,
               storage
             },
             error: null
@@ -389,6 +392,28 @@
         const res = await authPost('/api/auth/logout', {}, true);
         clearStoredSession();
         return res && res.ok ? res : { ok: true, data: { loggedOut: true }, error: null };
+      },
+      checkSession: async () => {
+        const stored = getStoredSession();
+        if (!stored || !stored.token) {
+          return { ok: true, data: { authenticated: false, reason: 'UNAUTHENTICATED' }, error: null };
+        }
+        const res = await authGet('/api/auth/session-check', true);
+        if (!res || !res.ok || !res.data) {
+          const code = res && res.error ? res.error.code : '';
+          const message = res && res.error ? res.error.message : null;
+          if (['SESSION_SUPERSEDED', 'TOKEN_EXPIRED', 'TOKEN_REVOKED', 'INVALID_TOKEN', 'UNAUTHENTICATED'].includes(code)) {
+            clearStoredSession();
+            return { ok: true, data: { authenticated: false, reason: code, message }, error: null };
+          }
+          return res;
+        }
+        return { ok: true, data: { authenticated: true, sid: res.data.sid || null }, error: null };
+      },
+      getSessionStreamUrl: () => {
+        const stored = getStoredSession();
+        if (!stored || !stored.token) return null;
+        return resolveAuthBase() + '/api/auth/session-stream?token=' + encodeURIComponent(stored.token);
       },
       forgotPassword: (payload) => authPost('/api/auth/forgot-password', payload, false),
       resetPassword: (payload) => authPost('/api/auth/reset-password', payload, false),
@@ -447,9 +472,35 @@
           error: null
         };
       },
+      getPaymentConfig: () => authGet('/api/subscription/razorpay/config', false),
+      createRazorpayOrder: (opts) => authPost('/api/subscription/razorpay/create-order', opts, true),
+      verifyRazorpayPayment: async (payload) => {
+        const res = await authPost('/api/subscription/razorpay/verify', payload, true);
+        if (!res || !res.ok || !res.data) return res;
+        const stored = getStoredSession();
+        if (stored) {
+          saveStoredSession({
+            ...stored,
+            user: res.data.user || stored.user,
+            subscription: res.data.subscription
+          });
+        }
+        const license = toLicenseShape(res.data.subscription, res.data.user);
+        return {
+          ok: true,
+          data: {
+            user: res.data.user,
+            subscription: res.data.subscription,
+            license,
+            record: res.data.record,
+            payment: res.data.payment
+          },
+          error: null
+        };
+      },
       switchDemo: () => Promise.resolve({ ok: true, data: { mode: 'demo', daysRemaining: 5 } }),
       generateDeviceRequest: () => Promise.resolve({ ok: true, data: { fingerprint: 'BILLIUM-DESKTOP' } }),
-      activateFile: () => window.billiumAPI.license.subscribe({ plan: 'lifetime-pc' }),
+      activateFile: () => window.billiumAPI.license.subscribe({ plan: 'pro-quarterly' }),
       onChanged: () => () => {}
     },
     menu: {
