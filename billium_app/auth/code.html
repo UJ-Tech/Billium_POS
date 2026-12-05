@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Billium — Login &amp; Sign Up</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --canvas: #f4f6f9;
+  --surface: #ffffff;
+  --surface-subtle: #f8fafc;
+  --surface-muted: #eef2f6;
+  --primary: #4f46e5;
+  --primary-hover: #4338ca;
+  --primary-soft: #eef2ff;
+  --text: #0f172a;
+  --text-sec: #475569;
+  --text-muted: #64748b;
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --success: #15803d;
+  --success-soft: #dcfce7;
+  --warning: #b45309;
+  --warning-soft: #fef3c7;
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+}
+html, body {
+  width: 100%;
+  min-height: 100%;
+  font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  background: radial-gradient(circle at top right, #e0e7ff 0%, #f4f6f9 45%, #eef2f6 100%);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  min-height: 100vh;
+}
+.auth-wrap {
+  width: 100%;
+  max-width: 1000px;
+  display: grid;
+  grid-template-columns: 1fr 1.05fr;
+  gap: 28px;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 34px;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.08);
+}
+.brand-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.brand-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: #fff;
+  font-size: 18px;
+}
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  font-weight: 700;
+  font-size: 12px;
+}
+.pill-info { background: var(--primary-soft); color: var(--primary); border: 1px solid #c7d2fe; }
+.pill-ok { background: var(--success-soft); color: var(--success); border: 1px solid #bbf7d0; }
+.pill-warn { background: var(--warning-soft); color: var(--warning); border: 1px solid #fde68a; }
+.pill-danger { background: var(--danger-soft); color: var(--danger); border: 1px solid #fecaca; }
+.hero-title {
+  font-size: 27px;
+  font-weight: 800;
+  line-height: 1.2;
+  margin: 12px 0 10px;
+}
+.hero-sub {
+  color: var(--text-sec);
+  font-size: 14px;
+  margin-bottom: 18px;
+}
+.info-box {
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 15px;
+  margin-bottom: 10px;
+}
+.info-box strong {
+  display: block;
+  margin-bottom: 3px;
+}
+.info-box p {
+  font-size: 13px;
+  color: var(--text-sec);
+}
+.auth-card {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px;
+  background: #ffffff;
+}
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  background: var(--surface-muted);
+  padding: 5px;
+  border-radius: 10px;
+  margin-bottom: 16px;
+}
+.auth-tab {
+  min-height: 38px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-sec);
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.auth-tab.active {
+  background: #ffffff;
+  color: var(--text);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+.form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.form-stack.hidden {
+  display: none;
+}
+.field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-sec);
+  margin-bottom: 5px;
+}
+.input, .select {
+  height: 42px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  padding: 0 12px;
+  font-size: 13.5px;
+  color: var(--text);
+  background: #fff;
+  width: 100%;
+}
+.input:focus, .select:focus {
+  outline: 2px solid #c7d2fe;
+  border-color: var(--primary);
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13.5px;
+  cursor: pointer;
+  border: 1px solid transparent;
+  width: 100%;
+}
+.btn-primary { background: var(--primary); color: #fff; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-success { background: #16a34a; color: #fff; }
+.btn-success:hover { background: #15803d; }
+.btn-outline { background: #fff; border-color: var(--border-strong); color: var(--text); }
+.btn-outline:hover { background: var(--surface-subtle); }
+.btn-soft { background: var(--primary-soft); color: var(--primary); }
+.auth-footer-links {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.auth-note {
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: center;
+  margin-top: 6px;
+}
+.trial-callout {
+  background: var(--primary-soft);
+  border: 1px solid #c7d2fe;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: #312e81;
+}
+.status-msg {
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: none;
+  margin-bottom: 12px;
+}
+.status-msg.ok {
+  display: block;
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid #bbf7d0;
+}
+.status-msg.err {
+  display: block;
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #fecaca;
+}
+.sub-plans {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+.plan-btn {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 14px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.plan-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+@media (max-width: 840px) {
+  .auth-wrap { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+  <div class="auth-wrap">
+    <div>
+      <div class="brand-row">
+        <div class="brand-logo">B</div>
+        <div>
+          <div style="font-size:17px;font-weight:800;">Billium POS &amp; KDS</div>
+          <div style="font-size:12px;color:var(--text-muted);">Sunrise Cafe • Operator Authentication</div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <span class="pill pill-info">5-Day Free Trial on Sign Up</span>
+        <span id="backend-conn-pill" class="pill pill-warn">Checking Backend…</span>
+      </div>
+
+      <h1 class="hero-title">Sign in or start your 5-day free trial</h1>
+      <p class="hero-sub">Create an operator account to unlock full POS, KDS, Reports, and Backup features for <strong>5 days</strong>. After 5 days, a subscription is required to continue.</p>
+
+      <div class="info-box">
+        <strong>1. New Account = 5-Day Trial</strong>
+        <p>Signing up registers your account in the Billium backend and starts a 5-day trial timer persisted on the server.</p>
+      </div>
+      <div class="info-box">
+        <strong>2. Continue After 5 Days with Subscription</strong>
+        <p>When the 5-day trial expires, upgrade to Monthly, Yearly, or Lifetime PC Subscription to keep billing uninterrupted.</p>
+      </div>
+      <div class="info-box" id="demo-creds-hint">
+        <strong>Default Demo Account</strong>
+        <p>Email: <span style="font-family:Consolas,monospace;">cashier@sunrisecafe.in</span> &nbsp;|&nbsp; PIN: <span style="font-family:Consolas,monospace;">1234</span></p>
+      </div>
+
+      <div class="auth-footer-links">
+        <button type="button" class="btn btn-outline" data-route="dashboard">&larr; Back to Dashboard</button>
+        <button type="button" class="btn btn-soft" data-route="welcome">Welcome Screen</button>
+      </div>
+    </div>
+
+    <div class="auth-card">
+      <div class="auth-tabs" role="tablist">
+        <button type="button" class="auth-tab active" id="tab-login" data-auth-tab="login">Log In</button>
+        <button type="button" class="auth-tab" id="tab-signup" data-auth-tab="signup">Sign Up (5-Day Trial)</button>
+      </div>
+
+      <div id="auth-status" class="status-msg"></div>
+
+      <form id="form-login" class="form-stack">
+        <div>
+          <label class="field-label" for="login-email">Email or Operator ID</label>
+          <input class="input" id="login-email" type="text" placeholder="cashier@sunrisecafe.in" value="cashier@sunrisecafe.in" required>
+        </div>
+        <div>
+          <label class="field-label" for="login-password">Password / PIN</label>
+          <input class="input" id="login-password" type="password" placeholder="Enter password or PIN" value="1234" required>
+        </div>
+        <button type="submit" class="btn btn-primary">Log In &amp; Continue &rarr;</button>
+        <div class="auth-note">
+          New to Billium?
+          <a href="#signup" id="switch-to-signup" style="color:var(--primary);font-weight:600;text-decoration:none;">Sign Up for 5-Day Trial</a>
+        </div>
+      </form>
+
+      <form id="form-signup" class="form-stack hidden">
+        <div class="trial-callout">
+          <strong>5-Day Free Trial Included:</strong> Full access to POS, KDS, Reports, and Backups for 5 days. Buy a subscription anytime to continue after day 5.
+        </div>
+        <div>
+          <label class="field-label" for="signup-name">Full Name</label>
+          <input class="input" id="signup-name" type="text" placeholder="Aarav Mehta" required>
+        </div>
+        <div>
+          <label class="field-label" for="signup-email">Email or Phone</label>
+          <input class="input" id="signup-email" type="text" placeholder="operator@sunrisecafe.in" required>
+        </div>
+        <div>
+          <label class="field-label" for="signup-role">Role</label>
+          <select class="select" id="signup-role">
+            <option value="cashier">Cashier</option>
+            <option value="manager">Store Manager</option>
+            <option value="kitchen">Kitchen Staff (KDS)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="signup-password">Create Password / PIN (min 4 chars)</label>
+          <input class="input" id="signup-password" type="password" placeholder="Minimum 4 characters" minlength="4" required>
+        </div>
+        <button type="submit" class="btn btn-success">Create Account &amp; Start 5-Day Trial &rarr;</button>
+        <div class="auth-note">
+          Already registered?
+          <a href="#login" id="switch-to-login" style="color:var(--primary);font-weight:600;text-decoration:none;">Log In</a>
+        </div>
+      </form>
+
+      <div id="subscription-panel" class="hidden" style="margin-top:16px;border-top:1px solid var(--border);padding-top:16px;">
+        <div style="font-size:15px;font-weight:700;color:var(--danger);margin-bottom:4px;">5-Day Trial Expired</div>
+        <p style="font-size:13px;color:var(--text-sec);margin-bottom:8px;">Your 5-day trial has ended. Choose a subscription plan to continue using all Billium features:</p>
+        <div class="sub-plans">
+          <button type="button" class="plan-btn" data-subscribe-plan="pro-monthly">
+            <span><strong>Monthly Pro</strong><br><span style="font-size:12px;color:var(--text-sec);">Full POS + KDS + Exports</span></span>
+            <strong style="color:var(--primary);">₹499 / mo</strong>
+          </button>
+          <button type="button" class="plan-btn" data-subscribe-plan="pro-yearly">
+            <span><strong>Yearly Pro</strong><br><span style="font-size:12px;color:var(--text-sec);">Save 33% • Priority Support</span></span>
+            <strong style="color:var(--primary);">₹3,999 / yr</strong>
+          </button>
+          <button type="button" class="plan-btn" data-subscribe-plan="lifetime-pc">
+            <span><strong>One-Time PC License</strong><br><span style="font-size:12px;color:var(--text-sec);">Permanent desktop entitlement</span></span>
+            <strong style="color:var(--success);">₹7,999</strong>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="../api-bridge.js"></script>
+  <script src="../app-nav.js"></script>
+</body>
+</html>

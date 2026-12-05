@@ -5,4 +5,5 @@ release/
 *.db-wal
 *.db-shm
 logs/
+data/
 .DS_Store

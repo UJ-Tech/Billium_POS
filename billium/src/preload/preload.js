@@ -54,11 +54,18 @@ contextBridge.exposeInMainWorld('billiumAPI', {
     switchDemo: () => invoke(INVOKE_CHANNELS.LICENSE_SWITCH_DEMO),
     generateDeviceRequest: () => invoke(INVOKE_CHANNELS.LICENSE_GEN_DEVICE_REQ),
     activateFile: () => invoke(INVOKE_CHANNELS.LICENSE_ACTIVATE_FILE),
+    subscribe: (opts) => invoke(INVOKE_CHANNELS.LICENSE_SUBSCRIBE, opts),
     onChanged: (cb) => subscribe(EVENT_CHANNELS.LICENSE_CHANGED, cb)
   },
   settings: {
     get: () => invoke(INVOKE_CHANNELS.SETTINGS_GET),
     save: (settings) => invoke(INVOKE_CHANNELS.SETTINGS_SAVE, settings)
+  },
+  auth: {
+    login: (creds) => invoke(INVOKE_CHANNELS.AUTH_LOGIN, creds),
+    signup: (creds) => invoke(INVOKE_CHANNELS.AUTH_SIGNUP, creds),
+    session: () => invoke(INVOKE_CHANNELS.AUTH_SESSION),
+    logout: () => invoke(INVOKE_CHANNELS.AUTH_LOGOUT)
   },
   kds: {
     openWindow: () => invoke(INVOKE_CHANNELS.WINDOW_OPEN_KDS),

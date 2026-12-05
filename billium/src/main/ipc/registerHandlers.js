@@ -40,8 +40,13 @@ function registerIpcHandlers(services) {
   ipcMain.handle(INVOKE_CHANNELS.LICENSE_SWITCH_DEMO, () => license.switchDemo());
   ipcMain.handle(INVOKE_CHANNELS.LICENSE_GEN_DEVICE_REQ, () => license.generateDeviceRequest());
   ipcMain.handle(INVOKE_CHANNELS.LICENSE_ACTIVATE_FILE, () => license.activateFile());
+  ipcMain.handle(INVOKE_CHANNELS.LICENSE_SUBSCRIBE, (_e, opts) => license.subscribe(opts));
   ipcMain.handle(INVOKE_CHANNELS.SETTINGS_GET, () => license.getSettings());
   ipcMain.handle(INVOKE_CHANNELS.SETTINGS_SAVE, (_e, next) => license.saveSettings(next));
+  ipcMain.handle(INVOKE_CHANNELS.AUTH_LOGIN, (_e, creds) => license.loginUser(creds));
+  ipcMain.handle(INVOKE_CHANNELS.AUTH_SIGNUP, (_e, creds) => license.signupUser(creds));
+  ipcMain.handle(INVOKE_CHANNELS.AUTH_SESSION, () => license.getSession());
+  ipcMain.handle(INVOKE_CHANNELS.AUTH_LOGOUT, () => license.logoutUser());
 
   ipcMain.handle(INVOKE_CHANNELS.WINDOW_OPEN_KDS, () => kds.openKdsWindow());
   ipcMain.handle(INVOKE_CHANNELS.WINDOW_CLOSE_KDS, () => kds.closeKdsWindow());

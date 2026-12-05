@@ -45,8 +45,13 @@ const INVOKE_CHANNELS = Object.freeze({
   LICENSE_SWITCH_DEMO: 'license:switch-demo',
   LICENSE_GEN_DEVICE_REQ: 'license:generate-device-request',
   LICENSE_ACTIVATE_FILE: 'license:activate-file',
+  LICENSE_SUBSCRIBE: 'license:subscribe',
   SETTINGS_GET: 'settings:get',
   SETTINGS_SAVE: 'settings:save',
+  AUTH_LOGIN: 'auth:login',
+  AUTH_SIGNUP: 'auth:signup',
+  AUTH_SESSION: 'auth:session',
+  AUTH_LOGOUT: 'auth:logout',
 
   // BE-09 KDS & Multi-Window
   WINDOW_OPEN_KDS: 'window:open-kds',

@@ -2,24 +2,47 @@
    Owner: Backend Developer — Owns menu_items & menu_variants tables */
 const { ok, fail, validateMenuItemPayload } = require('../../shared/contracts');
 
-function createMenuService(_db) {
-  const sampleMenu = [
-    { id: 1, displayOrder: 1, name: 'Masala Chai', category: 'Beverages', kdsStationId: 'beverages', variants: [{ name: 'Regular', price: 30 }, { name: 'Special Kulhad', price: 45 }] },
-    { id: 2, displayOrder: 2, name: 'Cold Coffee', category: 'Beverages', kdsStationId: 'beverages', variants: [{ name: 'Regular', price: 70 }, { name: 'Large', price: 90 }] },
-    { id: 6, displayOrder: 6, name: 'Paneer Tikka Sandwich', category: 'Sandwiches & Snacks', kdsStationId: 'grill', variants: [{ name: 'Regular', price: 130 }] },
-    { id: 7, displayOrder: 7, name: 'Veg Masala Maggi', category: 'Sandwiches & Snacks', kdsStationId: 'kitchen', variants: [{ name: 'Half', price: 50 }, { name: 'Full', price: 80 }] }
-  ];
-
+function createMenuService(db) {
   return {
-    list: async () => ok([...sampleMenu].sort((a, b) => a.displayOrder - b.displayOrder)),
-    save: async (item) => {
-      const err = validateMenuItemPayload(item);
-      if (err) return fail('VALIDATION_ERROR', err);
-      const dup = sampleMenu.find(m => m.displayOrder === item.displayOrder && m.id !== item.id);
-      if (dup) return fail('DUPLICATE_INDEX', `Item index #${item.displayOrder} is already in use.`);
-      return ok({ ...item, id: item.id || Date.now() });
+    list: async () => {
+      const { menu } = db.getState();
+      return ok([...menu].sort((a, b) => a.displayOrder - b.displayOrder));
     },
-    delete: async (id) => ok({ deletedId: id }),
+    save: async (item) => {
+      const payload = {
+        ...item,
+        displayOrder: Number(item.displayOrder),
+        variants: (item.variants || []).map(v => ({
+          name: String(v.name || '').trim() || 'Regular',
+          price: Number(v.price)
+        }))
+      };
+      const err = validateMenuItemPayload(payload);
+      if (err) return fail('VALIDATION_ERROR', err);
+
+      return db.withTransaction((state) => {
+        const dup = state.menu.find(m => m.displayOrder === payload.displayOrder && m.id !== payload.id);
+        if (dup) return fail('DUPLICATE_INDEX', `Item index #${payload.displayOrder} is already in use.`);
+
+        if (payload.id) {
+          const idx = state.menu.findIndex(m => m.id === payload.id);
+          if (idx !== -1) {
+            state.menu[idx] = { ...state.menu[idx], ...payload };
+            return ok(state.menu[idx]);
+          }
+        }
+        const saved = { ...payload, id: payload.id || Date.now() };
+        state.menu.push(saved);
+        return ok(saved);
+      });
+    },
+    delete: async (id) => {
+      const numId = Number(id);
+      return db.withTransaction((state) => {
+        state.menu = state.menu.filter(m => m.id !== numId);
+        return ok({ deletedId: numId });
+      });
+    },
     normalize: async () => ok({ normalized: 0 })
   };
 }

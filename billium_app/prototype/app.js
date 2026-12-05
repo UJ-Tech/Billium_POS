@@ -10,7 +10,8 @@
     { id: 'report', num: '08', title: 'Sales Report & Export', folder: '08_sales_report_export' },
     { id: 'settings', num: '09', title: 'Settings & Printer', folder: '09_settings_printer_backup' },
     { id: 'help', num: '10', title: 'Help & Diagnostics', folder: '10_help_about_diagnostics' },
-    { id: 'kds', num: '11', title: 'Kitchen Display (KDS)', folder: '11_kds_kitchen_display' }
+    { id: 'kds', num: '11', title: 'Kitchen Display (KDS)', folder: '11_kds_kitchen_display' },
+    { id: 'auth', num: '12', title: 'Login & Sign Up', folder: 'auth' }
   ];
 
   const navEl = document.getElementById('screen-nav');
@@ -56,8 +57,13 @@
     `).join('');
   }
 
-  function bindFrameInteractions(doc) {
+  function bindFrameInteractions(doc, screenId) {
     doc.addEventListener('click', (e) => {
+      if (screenId === 'dashboard' && e.target.closest('button, [data-route], .brand')) {
+        e.preventDefault();
+        loadScreen('auth');
+        return;
+      }
       const routeBtn = e.target.closest('[data-route]');
       if (routeBtn) {
         e.preventDefault();
@@ -85,7 +91,7 @@
     if (frames[screen.id]) {
       frameEl.onload = () => {
         try {
-          if (frameEl.contentDocument) bindFrameInteractions(frameEl.contentDocument);
+          if (frameEl.contentDocument) bindFrameInteractions(frameEl.contentDocument, screen.id);
         } catch (_) {}
       };
       frameEl.srcdoc = frames[screen.id];
@@ -108,6 +114,12 @@
   window.addEventListener('hashchange', () => {
     const id = window.location.hash.replace('#', '');
     if (id) loadScreen(id);
+  });
+
+  window.addEventListener('message', (e) => {
+    if (e.data && e.data.type === 'billium:route' && e.data.route) {
+      loadScreen(e.data.route);
+    }
   });
 
   const initial = window.location.hash.replace('#', '') || 'pos';

@@ -2,19 +2,11 @@
 const { app, BrowserWindow, screen } = require('electron');
 const path = require('path');
 
-const { DatabaseManager } = require('./db/database');
-const { createMenuService } = require('./services/menuService');
-const { createOrderService } = require('./services/orderService');
-const { createAnalyticsService } = require('./services/analyticsService');
-const { createExportService } = require('./services/exportService');
-const { createPrinterService } = require('./services/printerService');
-const { createBackupService } = require('./services/backupService');
-const { createLicenseService } = require('./services/licenseService');
-const { createKdsHubService } = require('./services/kdsHubService');
-const { createDiagnosticsService } = require('./services/diagnosticsService');
+const { createServices } = require('./createServices');
 const { registerIpcHandlers } = require('./ipc/registerHandlers');
 
 const PRELOAD_PATH = path.join(__dirname, '../preload/preload.js');
+const BILLIUM_APP_ENTRY = path.resolve(__dirname, '../../../billium_app/01_welcome_activation/code.html');
 
 function createMainWindow() {
   const { width, height } = screen.getPrimaryDisplay().workAreaSize;
@@ -31,25 +23,17 @@ function createMainWindow() {
       sandbox: true
     }
   });
-  win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  win.loadFile(BILLIUM_APP_ENTRY);
   return win;
 }
 
 app.whenReady().then(() => {
-  const db = new DatabaseManager(app.getPath('userData'));
-  db.init();
-
-  registerIpcHandlers({
-    menu: createMenuService(db),
-    order: createOrderService(db),
-    analytics: createAnalyticsService(db),
-    exporter: createExportService(),
-    printer: createPrinterService(),
-    backup: createBackupService(db),
-    license: createLicenseService(db),
-    kds: createKdsHubService(PRELOAD_PATH),
-    diagnostics: createDiagnosticsService()
+  const { services } = createServices({
+    userDataDir: app.getPath('userData'),
+    preloadPath: PRELOAD_PATH
   });
+
+  registerIpcHandlers(services);
 
   createMainWindow();
   app.on('activate', () => {

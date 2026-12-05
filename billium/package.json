@@ -5,6 +5,8 @@
   "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
+    "web": "node server.js",
+    "dev": "node server.js",
     "lint": "node -e \"console.log('Add ESLint config for modular billium scaffold')\"",
     "test": "node -e \"console.log('Add unit and E2E smoke tests per module')\""
   },

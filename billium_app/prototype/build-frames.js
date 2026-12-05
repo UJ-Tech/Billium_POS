@@ -14,7 +14,8 @@ const screens = {
   report: '08_sales_report_export',
   settings: '09_settings_printer_backup',
   help: '10_help_about_diagnostics',
-  kds: '11_kds_kitchen_display'
+  kds: '11_kds_kitchen_display',
+  auth: 'auth'
 };
 
 const root = path.resolve(__dirname, '..');
