@@ -101,9 +101,112 @@
   const isWelcomePage = path.includes('01_welcome_activation') || Boolean(document.getElementById('splash-stage'));
   const isAuthPage = path.includes('/auth/') || path.includes('\\auth\\') || pageTitle.includes('Login');
 
+  let razorpaySdkPromise = null;
+  function loadRazorpaySdk() {
+    if (typeof window.Razorpay === 'function') return Promise.resolve(window.Razorpay);
+    if (razorpaySdkPromise) return razorpaySdkPromise;
+    razorpaySdkPromise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+      script.onload = function () {
+        if (typeof window.Razorpay === 'function') resolve(window.Razorpay);
+        else reject(new Error('Razorpay SDK failed to initialize.'));
+      };
+      script.onerror = function () {
+        razorpaySdkPromise = null;
+        reject(new Error('Unable to load Razorpay Checkout (check internet connection).'));
+      };
+      document.head.appendChild(script);
+    });
+    return razorpaySdkPromise;
+  }
+
+  function initiateSubscriptionPayment(planId, callbacks) {
+    const cb = callbacks || {};
+    const onActivated = cb.onActivated || function () {};
+    const onError = cb.onError || function (msg) { showToast(msg); };
+
+    if (!hasLiveBackend || !api || !api.license || !api.license.createRazorpayOrder) {
+      onError('Backend server is required for Razorpay payments.');
+      return Promise.resolve({ ok: false });
+    }
+
+    showToast('Creating Razorpay order…');
+    return api.license.createRazorpayOrder({ plan: planId }).then(function (orderRes) {
+      if (!orderRes || !orderRes.ok || !orderRes.data) {
+        const errMsg = (orderRes && orderRes.error && orderRes.error.message) || 'Could not start Razorpay payment.';
+        onError(errMsg);
+        return orderRes;
+      }
+
+      const d = orderRes.data;
+      return loadRazorpaySdk().then(function (RazorpayCtor) {
+        return new Promise(function (resolve) {
+          const rzp = new RazorpayCtor({
+            key: d.keyId,
+            amount: d.amount,
+            currency: d.currency || 'INR',
+            name: 'Billium POS & KDS',
+            description: (d.plan && d.plan.label) || 'Subscription Plan',
+            order_id: d.orderId,
+            prefill: d.prefill || {},
+            theme: { color: '#4f46e5' },
+            handler: function (rzpResponse) {
+              showToast('Verifying Razorpay payment…');
+              api.license.verifyRazorpayPayment({
+                plan: planId,
+                razorpay_order_id: rzpResponse.razorpay_order_id,
+                razorpay_payment_id: rzpResponse.razorpay_payment_id,
+                razorpay_signature: rzpResponse.razorpay_signature
+              }).then(function (verifyRes) {
+                if (!verifyRes || !verifyRes.ok || !verifyRes.data) {
+                  const vMsg = (verifyRes && verifyRes.error && verifyRes.error.message) || 'Payment verification failed.';
+                  onError(vMsg);
+                  resolve(verifyRes);
+                  return;
+                }
+                const lic = verifyRes.data.license;
+                if (lic) {
+                  currentLicense = lic;
+                  applyLicensePill(lic);
+                }
+                onActivated(verifyRes.data);
+                resolve(verifyRes);
+              });
+            },
+            modal: {
+              ondismiss: function () {
+                if (typeof cb.onDismiss === 'function') cb.onDismiss();
+                resolve({ ok: false, dismissed: true });
+              }
+            }
+          });
+          rzp.on('payment.failed', function (errEvt) {
+            const desc = errEvt && errEvt.error && errEvt.error.description ? errEvt.error.description : 'Razorpay payment failed.';
+            onError(desc);
+            resolve({ ok: false, error: { code: 'PAYMENT_FAILED', message: desc } });
+          });
+          rzp.open();
+        });
+      }).catch(function (sdkErr) {
+        onError(sdkErr && sdkErr.message ? sdkErr.message : 'Unable to load Razorpay Checkout.');
+        return { ok: false };
+      });
+    });
+  }
+
   function showSubscriptionGate(licData) {
     if (isInIframe || isWelcomePage || isAuthPage) return;
     if (document.getElementById('billium-sub-gate')) return;
+
+    const isTrialExpiry = !licData || !licData.plan || licData.plan === 'trial-5-day';
+    const badgeText = isTrialExpiry ? '5-Day Trial Expired' : (escapeHtml(licData.planLabel || 'Subscription') + ' Expired');
+    const headingText = isTrialExpiry ? 'Subscription Required to Continue' : 'Renew Subscription to Continue';
+    const userPart = licData && licData.licenseeName ? ' for <strong>' + escapeHtml(licData.licenseeName) + '</strong>' : '';
+    const descHtml = isTrialExpiry
+      ? 'Your 5-day free trial' + userPart + ' has ended. Choose a subscription plan below to unlock POS, KDS, Reports, and Backups.'
+      : 'Your <strong>' + escapeHtml(licData.planLabel || 'Pro') + '</strong> subscription' + userPart + ' has ended. Renew or choose a plan below to unlock POS, KDS, Reports, and Backups.';
 
     const overlay = document.createElement('div');
     overlay.id = 'billium-sub-gate';
@@ -113,15 +216,13 @@
 
     overlay.innerHTML =
       '<div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;max-width:480px;width:100%;padding:28px;box-shadow:0 25px 60px rgba(15,23,42,0.28);">' +
-      '<span class="pill pill-danger" style="margin-bottom:12px;">5-Day Trial Expired</span>' +
-      '<h2 style="font-size:22px;font-weight:800;margin-bottom:8px;color:#0f172a;">Subscription Required to Continue</h2>' +
-      '<p style="font-size:13.5px;color:#475569;margin-bottom:18px;">Your 5-day free trial' +
-      (licData && licData.licenseeName ? ' for <strong>' + escapeHtml(licData.licenseeName) + '</strong>' : '') +
-      ' has ended. Choose a subscription plan below to unlock POS, KDS, Reports, and Backups.</p>' +
+      '<span class="pill pill-danger" style="margin-bottom:12px;">' + badgeText + '</span>' +
+      '<h2 style="font-size:22px;font-weight:800;margin-bottom:8px;color:#0f172a;">' + headingText + '</h2>' +
+      '<p style="font-size:13.5px;color:#475569;margin-bottom:18px;">' + descHtml + '</p>' +
       '<div style="display:grid;gap:10px;margin-bottom:16px;">' +
-      '<button type="button" class="btn btn-outline js-buy-plan" data-plan="pro-monthly" style="justify-content:space-between;width:100%;"><span>Monthly Pro</span><strong>₹499 / mo</strong></button>' +
-      '<button type="button" class="btn btn-primary js-buy-plan" data-plan="pro-yearly" style="justify-content:space-between;width:100%;"><span>Yearly Pro (Best Value)</span><strong>₹3,999 / yr</strong></button>' +
-      '<button type="button" class="btn btn-success js-buy-plan" data-plan="lifetime-pc" style="justify-content:space-between;width:100%;"><span>One-Time PC License</span><strong>₹7,999</strong></button>' +
+      '<button type="button" class="btn btn-outline js-buy-plan" data-plan="pro-quarterly" style="justify-content:space-between;width:100%;"><span>3 Month Plan (90 Days)</span><strong>₹1,299 / 3 mo</strong></button>' +
+      '<button type="button" class="btn btn-primary js-buy-plan" data-plan="pro-yearly" style="justify-content:space-between;width:100%;"><span>1 Year Plan (Best Value)</span><strong>₹3,999 / yr</strong></button>' +
+      '<button type="button" class="btn btn-outline" disabled aria-disabled="true" style="justify-content:space-between;width:100%;opacity:0.62;cursor:not-allowed;background:#f8fafc;"><span>Lifetime Plan</span><span class="pill pill-neutral" style="padding:3px 9px;font-size:11px;">Coming Soon</span></button>' +
       '</div>' +
       '<div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748b;">' +
       '<a href="../auth/code.html" style="color:#4f46e5;font-weight:600;text-decoration:none;">Switch Account</a>' +
@@ -131,14 +232,11 @@
     document.body.appendChild(overlay);
     overlay.querySelectorAll('.js-buy-plan').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        if (!hasLiveBackend || !api.license) return;
-        api.license.subscribe({ plan: btn.dataset.plan }).then(function (res) {
-          if (res && res.ok) {
+        initiateSubscriptionPayment(btn.dataset.plan, {
+          onActivated: function () {
             overlay.remove();
-            showToast('Subscription activated! Full access unlocked.');
+            showToast('Razorpay payment verified! Subscription unlocked.');
             setTimeout(function () { window.location.reload(); }, 500);
-          } else {
-            showToast((res && res.error && res.error.message) || 'Subscription failed');
           }
         });
       });
@@ -164,7 +262,8 @@
       targetPill.textContent = 'Subscribed (' + label + dur + ')';
     } else if (lic.expired || lic.mode === 'expired') {
       targetPill.className = 'pill pill-danger';
-      targetPill.textContent = 'Trial Expired — Upgrade';
+      const isTrial = !lic.plan || lic.plan === 'trial-5-day';
+      targetPill.textContent = isTrial ? 'Trial Expired — Upgrade' : 'Subscription Expired — Renew';
     } else {
       const days = lic.daysRemaining != null ? lic.daysRemaining : 5;
       targetPill.className = 'pill pill-demo';
@@ -172,7 +271,7 @@
     }
   }
 
-  function showAuthModal(onSuccess) {
+  function showAuthModal(onSuccess, noticeMsg) {
     if (isInIframe) return;
     const existing = document.getElementById('billium-auth-modal');
     if (existing) existing.remove();
@@ -274,11 +373,17 @@
       if (ev.target === overlay) closeModal();
     });
 
+    if (noticeMsg) {
+      setModalStatus('err', noticeMsg);
+    }
+
     function handleSuccess(lic, msg) {
       isAuthenticated = true;
       try { sessionStorage.setItem('billium_local_authed', '1'); } catch (_) {}
       if (lic) applyLicensePill(lic);
       syncAuthButtons();
+      hydrateWorkspace();
+      startSessionWatcher();
       setModalStatus('ok', msg);
       setTimeout(function () {
         closeModal();
@@ -344,7 +449,11 @@
       isAuthenticated = authed;
       const lic = sess && sess.ok && sess.data ? sess.data.license : null;
       if (!authed) {
-        showAuthModal(actionFn);
+        if (sess && sess.data && sess.data.reason === 'SESSION_SUPERSEDED') {
+          handleForcedRemoteLogout(sess.data.message);
+        } else {
+          showAuthModal(actionFn);
+        }
         return { ok: false, gated: true };
       }
       if (lic && (lic.expired || lic.mode === 'expired')) {
@@ -367,6 +476,7 @@
   }
 
   function performLogout() {
+    stopSessionStream();
     const finish = function () {
       isAuthenticated = false;
       try { sessionStorage.removeItem('billium_local_authed'); } catch (_) {}
@@ -467,6 +577,14 @@
         if (sessRes && sessRes.ok && sessRes.data) {
           isAuthenticated = Boolean(sessRes.data.authenticated);
           syncAuthButtons();
+          if (isAuthenticated && !prevAuth) {
+            hydrateWorkspace();
+            startSessionWatcher();
+          } else if (isAuthenticated) {
+            applyAuthenticatedChrome();
+            startSessionWatcher();
+          } else if (sessRes.data.reason === 'SESSION_SUPERSEDED') {
+            showAuthModal(null, sessRes.data.message || 'Logged out because this account was signed in on another computer.');
         }
         if (settingsRes && settingsRes.ok && settingsRes.data) {
           const brandName = document.querySelector('.brand-name');
@@ -484,6 +602,121 @@
       })
       .catch(function () {});
   }
+
+  // Real-time single-device session enforcement (SSE push + 3s poll + storage sync)
+  let sessionEventSource = null;
+  let sessionCheckTimer = null;
+
+  function stopSessionStream() {
+    if (sessionEventSource) {
+      try { sessionEventSource.close(); } catch (_) {}
+      sessionEventSource = null;
+    }
+    if (sessionCheckTimer) {
+      clearInterval(sessionCheckTimer);
+      sessionCheckTimer = null;
+    }
+  }
+
+  function handleForcedRemoteLogout(message) {
+    if (!isAuthenticated) return;
+    stopSessionStream();
+    isAuthenticated = false;
+    currentLicense = null;
+    try {
+      sessionStorage.removeItem('billium_local_authed');
+      localStorage.removeItem('billium.auth.session.v1');
+    } catch (_) {}
+    if (window.billiumDesktop && typeof window.billiumDesktop.clearSession === 'function') {
+      try { window.billiumDesktop.clearSession(); } catch (_) {}
+    }
+    const gate = document.getElementById('billium-sub-gate');
+    if (gate) gate.remove();
+    syncAuthButtons();
+    if (hasLiveBackend && api && api.license) {
+      api.license.getStatus().then(function (r) {
+        if (r && r.ok && r.data) applyLicensePill(r.data);
+      }).catch(function () {});
+    }
+    const notice = message || 'Logged out because this account was signed in on another computer.';
+    showToast(notice);
+    showAuthModal(null, notice);
+  }
+
+  function runSingleSessionCheck() {
+    if (!isAuthenticated || !hasLiveBackend || !api || !api.auth || !api.auth.checkSession) return;
+    api.auth.checkSession().then(function (res) {
+      if (res && res.ok && res.data && !res.data.authenticated) {
+        if (res.data.reason === 'SESSION_SUPERSEDED') {
+          handleForcedRemoteLogout(res.data.message);
+        } else {
+          handleForcedRemoteLogout('Your session ended. Please sign in again.');
+        }
+      }
+    }).catch(function () {});
+  }
+
+  function startSessionWatcher() {
+    if (isInIframe || isWelcomePage || isAuthPage || !isAuthenticated || !hasLiveBackend || !api || !api.auth) return;
+    stopSessionStream();
+
+    if (typeof window.EventSource === 'function' && typeof api.auth.getSessionStreamUrl === 'function') {
+      const streamUrl = api.auth.getSessionStreamUrl();
+      if (streamUrl) {
+        try {
+          sessionEventSource = new window.EventSource(streamUrl);
+          sessionEventSource.addEventListener('session-revoked', function (ev) {
+            let msg = 'Logged out because this account was signed in on another computer.';
+            try {
+              const payload = JSON.parse(ev.data || '{}');
+              if (payload && payload.message) msg = payload.message;
+            } catch (_) {}
+            handleForcedRemoteLogout(msg);
+          });
+        } catch (_) {}
+      }
+    }
+
+    sessionCheckTimer = setInterval(runSingleSessionCheck, 3000);
+  }
+
+  window.addEventListener('storage', function (ev) {
+    if (ev.key === 'billium.auth.session.v1' && !ev.newValue && isAuthenticated) {
+      handleForcedRemoteLogout('You were logged out.');
+    }
+  });
+  window.addEventListener('focus', runSingleSessionCheck);
+
+  if (isAuthenticated) {
+    startSessionWatcher();
+  }
+
+  // Keep the 7-day inactivity session alive while the user actively uses the app
+  (function initActivitySessionRefresh() {
+    if (isInIframe || !hasLiveBackend || !api || !api.auth || !api.auth.session) return;
+    const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+    let lastRefreshMs = Date.now();
+    let refreshing = false;
+
+    function maybeRefreshSession() {
+      if (!isAuthenticated || refreshing) return;
+      const now = Date.now();
+      if (now - lastRefreshMs < REFRESH_INTERVAL_MS) return;
+      refreshing = true;
+      lastRefreshMs = now;
+      api.auth.session().then(function (res) {
+        if (res && res.ok && res.data && !res.data.authenticated) {
+          handleForcedRemoteLogout(res.data.message || 'Your session ended. Please log in again.');
+        }
+      }).catch(function () {}).finally(function () {
+        refreshing = false;
+      });
+    }
+
+    document.addEventListener('click', maybeRefreshSession, true);
+    document.addEventListener('keydown', maybeRefreshSession, true);
+    window.addEventListener('focus', maybeRefreshSession);
+  })();
 
   // Click delegation for all [data-route], brand, and [data-action]
   document.addEventListener('click', function (e) {
@@ -1717,6 +1950,86 @@
       }).catch(function () {});
     }
 
+    function renderSettingsSubscription(lic) {
+      const subBadge = document.getElementById('settings-sub-badge');
+      const subStatus = document.getElementById('settings-sub-status');
+      const planBtns = document.querySelectorAll('#settings-subscription-card [data-subscribe-plan]');
+      if (!subStatus) return;
+
+      const active = lic || currentLicense;
+      if (active && active.mode === 'licensed') {
+        const label = active.planLabel || active.plan || 'Active Plan';
+        const expText = active.subscriptionExpiresAt
+          ? 'Valid until ' + new Date(active.subscriptionExpiresAt).toLocaleDateString()
+          : (active.daysRemaining != null ? active.daysRemaining + 'd remaining' : 'Active');
+        if (subBadge) {
+          subBadge.className = 'pill pill-ok';
+          subBadge.textContent = label;
+        }
+        subStatus.innerHTML = 'Current Plan: <strong>' + escapeHtml(label) + '</strong> • ' + escapeHtml(expText);
+      } else if (active && (active.expired || active.mode === 'expired')) {
+        const isTrial = !active.plan || active.plan === 'trial-5-day';
+        if (subBadge) {
+          subBadge.className = 'pill pill-danger';
+          subBadge.textContent = isTrial ? 'Trial Expired' : 'Expired';
+        }
+        subStatus.innerHTML = isTrial
+          ? 'Current Plan: <strong>5-Day Free Trial Ended</strong> • Subscribe below to unlock features.'
+          : 'Current Plan: <strong>' + escapeHtml(active.planLabel || 'Subscription') + ' Ended</strong> • Renew below to unlock features.';
+      } else {
+        const days = active && active.daysRemaining != null ? active.daysRemaining : 5;
+        if (subBadge) {
+          subBadge.className = 'pill pill-demo';
+          subBadge.textContent = '5-Day Free Trial • ' + days + 'd left';
+        }
+        subStatus.innerHTML = 'Current Plan: <strong>5-Day Free Trial (' + days + 'd left)</strong> • Upgrade anytime below.';
+      }
+
+      planBtns.forEach(function (btn) {
+        const isCurrent = Boolean(active && active.mode === 'licensed' && active.plan === btn.dataset.subscribePlan);
+        btn.style.outline = isCurrent ? '2px solid #16a34a' : '';
+      });
+    }
+
+    renderSettingsSubscription(currentLicense);
+    if (hasLiveBackend && api.license && api.license.getStatus) {
+      api.license.getStatus().then(function (r) {
+        if (r && r.ok && r.data) renderSettingsSubscription(currentLicense || r.data);
+      }).catch(function () {});
+    }
+
+    const rzpNoteEl = document.getElementById('settings-razorpay-note');
+    if (rzpNoteEl && hasLiveBackend && api.license && api.license.getPaymentConfig) {
+      api.license.getPaymentConfig().then(function (cfgRes) {
+        if (cfgRes && cfgRes.ok && cfgRes.data) {
+          if (cfgRes.data.configured) {
+            rzpNoteEl.innerHTML = 'Payments via <strong>Razorpay</strong> • <span style="color:var(--success);font-weight:600;">Gateway Ready</span> (' + escapeHtml(cfgRes.data.keyId) + ')';
+          } else {
+            rzpNoteEl.innerHTML = 'Payments via <strong>Razorpay</strong> • <span style="color:var(--warning);font-weight:600;">Keys not set</span> (add RAZORPAY_KEY_ID &amp; RAZORPAY_KEY_SECRET in billium/server/.env)';
+          }
+        }
+      }).catch(function () {});
+    }
+
+    const contentEl = document.querySelector('.content');
+    if (contentEl && contentEl.dataset.billiumSettingsBound === '1') return;
+    if (contentEl) contentEl.dataset.billiumSettingsBound = '1';
+
+    document.querySelectorAll('#settings-subscription-card [data-subscribe-plan]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        withAuthGate(function () {
+          return initiateSubscriptionPayment(btn.dataset.subscribePlan, {
+            onActivated: function (data) {
+              const lic = data && data.license ? data.license : null;
+              if (lic) renderSettingsSubscription(lic);
+              showToast((lic && lic.planLabel ? lic.planLabel : 'Subscription') + ' activated via Razorpay!');
+            }
+          });
+        });
+      });
+    });
+
+    document.querySelectorAll('.content button:not([data-route]):not([data-subscribe-plan])').forEach(function (btn) {
     document.querySelectorAll('.content button:not([data-route])').forEach(function (btn) {
       const txt = btn.textContent.trim();
       btn.addEventListener('click', function () {
@@ -1984,7 +2297,7 @@
             connPill.textContent = 'Connected (' + storage + ')';
           }
           if (res.data && res.data.license && res.data.license.expired && subPanel) {
-            subPanel.classList.remove('hidden');
+            showExpiredPanel(res.data.license);
           }
         } else if (connPill) {
           const authCode = res && res.error ? res.error.code : '';
@@ -2002,25 +2315,40 @@
       connPill.textContent = 'Backend API Unavailable';
     }
 
+    function showExpiredPanel(lic) {
+      if (!subPanel) return;
+      const isTrial = !lic || !lic.plan || lic.plan === 'trial-5-day';
+      const titleEl = document.getElementById('sub-panel-title');
+      const descEl = document.getElementById('sub-panel-desc');
+      if (titleEl) {
+        titleEl.textContent = isTrial
+          ? '5-Day Trial Expired'
+          : (lic.planLabel || 'Subscription') + ' Ended';
+      }
+      if (descEl) {
+        descEl.textContent = isTrial
+          ? 'Your 5-day trial has ended. Choose a subscription plan to continue using all Billium features:'
+          : 'Your ' + (lic.planLabel || 'paid') + ' subscription has ended. Choose a plan below to renew and continue using all Billium features:';
+      }
+      subPanel.classList.remove('hidden');
+    }
+
     function wireSubscribeButtons() {
       if (!subPanel) return;
       subPanel.querySelectorAll('[data-subscribe-plan]').forEach(function (btn) {
         btn.addEventListener('click', function () {
-          if (!api || !api.license || !api.license.subscribe) {
-            setStatus('err', 'Backend server required to activate subscription.');
-            return;
-          }
-          api.license.subscribe({ plan: btn.dataset.subscribePlan }).then(function (res) {
-            if (!res || !res.ok) {
-              setStatus('err', (res && res.error && res.error.message) || 'Subscription failed.');
-              return;
+          initiateSubscriptionPayment(btn.dataset.subscribePlan, {
+            onError: function (msg) {
+              setStatus('err', msg || 'Razorpay payment failed.');
+            },
+            onActivated: function (data) {
+              const lic = data && data.license ? data.license : {};
+              const expText = lic.subscriptionExpiresAt
+                ? 'Active until ' + new Date(lic.subscriptionExpiresAt).toLocaleDateString()
+                : 'Subscription active';
+              setStatus('ok', (lic.planLabel || 'Subscription') + ' paid via Razorpay (' + expText + '). Redirecting…');
+              setTimeout(function () { navigateTo(nextRoute); }, 550);
             }
-            const lic = res.data && res.data.license ? res.data.license : {};
-            const expText = lic.subscriptionExpiresAt
-              ? 'Active until ' + new Date(lic.subscriptionExpiresAt).toLocaleDateString()
-              : 'Lifetime access active';
-            setStatus('ok', (lic.planLabel || 'Subscription') + ' activated (' + expText + '). Redirecting…');
-            setTimeout(function () { navigateTo(nextRoute); }, 550);
           });
         });
       });
@@ -2044,8 +2372,14 @@
         }
         const lic = res.data && res.data.license ? res.data.license : {};
         if (res.data && res.data.expired) {
-          setStatus('err', 'Your 5-day free trial has expired. Please buy a subscription below to continue.');
-          if (subPanel) subPanel.classList.remove('hidden');
+          const isTrial = !lic || !lic.plan || lic.plan === 'trial-5-day';
+          setStatus(
+            'err',
+            isTrial
+              ? 'Your 5-day free trial has expired. Please buy a subscription below to continue.'
+              : 'Your ' + (lic.planLabel || 'Pro') + ' subscription has ended. Please renew below to continue.'
+          );
+          showExpiredPanel(lic);
           return;
         }
         const trialText = lic.mode === 'licensed'

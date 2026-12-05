@@ -59,6 +59,17 @@ function createRequireAuth({ store, jwtConfig }) {
       if (Number(decoded.tv || 0) !== Number(user.tokenVersion || 0)) {
         return sendFail(res, 401, 'TOKEN_REVOKED', 'Session is no longer valid. Log in again.');
       }
+      if (user.activeSessionId && String(decoded.sid || '') !== String(user.activeSessionId)) {
+        return sendFail(
+          res,
+          401,
+          'SESSION_SUPERSEDED',
+          'Logged out because this account was signed in on another computer.'
+        );
+      }
+      if (!user.activeSessionId && decoded.sid) {
+        return sendFail(res, 401, 'TOKEN_REVOKED', 'Session has been logged out. Log in again.');
+      }
 
       req.auth = decoded;
       req.user = user;

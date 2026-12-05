@@ -8,6 +8,7 @@ const { validatePassword, hashPassword, verifyPassword } = require('../utils/pas
 const { signAccessToken, isoFromNow, DAY_MS } = require('../utils/jwt');
 const { computeLicense } = require('./licenseService');
 const { SUBSCRIPTION_PLANS, computeSubscriptionTimestamps } = require('../models');
+const { createRazorpayService } = require('./razorpayService');
 
 const sha256 = (value) => crypto.createHash('sha256').update(String(value)).digest('hex');
 
@@ -102,6 +103,9 @@ function validateDisplayName(name) {
   return null;
 }
 
+function createAuthService({ store, config, mailer, razorpay, onSessionChange }) {
+  const gateway = razorpay || createRazorpayService({ config });
+  async function register({ name, email, password, role = 'cashier' } = {}) {
 function createAuthService({ store, config, mailer }) {
   async function register({ name, email, password, role: requestedRole } = {}) {
     const nameError = validateDisplayName(name);
@@ -145,6 +149,7 @@ function createAuthService({ store, config, mailer }) {
       },
       passwordHash: await hashPassword(password),
       tokenVersion: 0,
+      activeSessionId: crypto.randomUUID(),
       signupAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -206,14 +211,24 @@ function createAuthService({ store, config, mailer }) {
       return fail('INVALID_CREDENTIALS', 'Invalid email or password.');
     }
 
+    const nextSessionId = crypto.randomUUID();
     const updated = await store.mutate(user.id, (next) => {
       next.lastLoginAt = new Date().toISOString();
       next.updatedAt = next.lastLoginAt;
+      next.activeSessionId = nextSessionId;
       const subEval = evaluateSubscription(next);
       if (subEval.expired && next.subscriptionStatus !== 'expired') {
         next.subscriptionStatus = 'expired';
       }
     });
+
+    if (typeof onSessionChange === 'function') {
+      onSessionChange({
+        userId: updated.id,
+        activeSessionId: nextSessionId,
+        reason: 'SESSION_SUPERSEDED'
+      });
+    }
 
     const session = buildSession(updated, config.jwt);
 
@@ -237,7 +252,7 @@ function createAuthService({ store, config, mailer }) {
 
   async function getSession(user) {
     if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
-    // Sliding 7-day inactivity renewal: issue a fresh 7-day JWT on active session checks
+    // Sliding 7-day inactivity renewal: issue a fresh 7-day JWT keeping same activeSessionId
     const session = buildSession(user, config.jwt);
     return ok({
       authenticated: true,
@@ -245,10 +260,22 @@ function createAuthService({ store, config, mailer }) {
     });
   }
 
-  async function subscribe(user, { plan: planId = 'pro-monthly' } = {}) {
+  async function checkSession(user) {
     if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
-    if (!SUBSCRIPTION_PLANS[planId] || planId === 'trial-5-day') {
-      return fail('INVALID_PLAN', 'Choose a valid paid subscription plan: pro-monthly, pro-yearly, or lifetime-pc.');
+    return ok({
+      authenticated: true,
+      sid: user.activeSessionId || null
+    });
+  }
+
+  async function subscribe(user, { plan: planId = 'pro-quarterly' } = {}) {
+    if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
+    const planMeta = SUBSCRIPTION_PLANS[planId];
+    if (!planMeta || planId === 'trial-5-day') {
+      return fail('INVALID_PLAN', 'Choose a valid paid subscription plan: pro-quarterly (3 Month Plan) or pro-yearly (1 Year Plan).');
+    }
+    if (planMeta.comingSoon) {
+      return fail('PLAN_COMING_SOON', 'Lifetime Plan is coming soon. Please choose 3 Month Plan or 1 Year Plan.');
     }
 
     const { plan, startedAt, expiresAt } = computeSubscriptionTimestamps(planId);
@@ -274,7 +301,9 @@ function createAuthService({ store, config, mailer }) {
         durationDays: plan.durationDays,
         startedAt,
         expiresAt,
-        status: 'active'
+        status: 'active',
+        paymentProvider: 'manual',
+        paymentStatus: 'paid'
       });
     }
 
@@ -283,6 +312,149 @@ function createAuthService({ store, config, mailer }) {
       license: computeLicense(updated),
       subscription: evaluateSubscription(updated),
       record: subscriptionRecord
+    });
+  }
+
+  function getPaymentConfig() {
+    const keys = gateway.getKeys();
+    const configured = gateway.isConfigured();
+    return ok({
+      gateway: 'razorpay',
+      configured,
+      keyId: configured ? keys.keyId : null,
+      currency: keys.currency,
+      plans: Object.values(SUBSCRIPTION_PLANS)
+    });
+  }
+
+  async function createSubscriptionOrder(user, { plan: planId = 'pro-quarterly' } = {}) {
+    if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
+    const planMeta = SUBSCRIPTION_PLANS[planId];
+    if (!planMeta || planId === 'trial-5-day') {
+      return fail('INVALID_PLAN', 'Choose a valid paid subscription plan: pro-quarterly (3 Month Plan) or pro-yearly (1 Year Plan).');
+    }
+    if (planMeta.comingSoon) {
+      return fail('PLAN_COMING_SOON', 'Lifetime Plan is coming soon. Please choose 3 Month Plan or 1 Year Plan.');
+    }
+    if (!gateway.isConfigured()) {
+      return fail(
+        'RAZORPAY_NOT_CONFIGURED',
+        'Razorpay keys are not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in billium/server/.env.'
+      );
+    }
+
+    const amountPaise = Math.round(Number(planMeta.priceInr) * 100);
+    const keys = gateway.getKeys();
+    try {
+      const order = await gateway.createOrder({
+        amountPaise,
+        currency: keys.currency,
+        receipt: `blm_${String(user.id).slice(0, 8)}_${Date.now()}`,
+        notes: {
+          userId: String(user.id),
+          email: user.email,
+          plan: planMeta.id,
+          planLabel: planMeta.label
+        }
+      });
+
+      return ok({
+        keyId: keys.keyId,
+        orderId: order.id,
+        amount: order.amount,
+        currency: order.currency || keys.currency,
+        plan: planMeta,
+        prefill: {
+          name: user.name || '',
+          email: user.email || ''
+        }
+      });
+    } catch (err) {
+      return fail(err.code || 'PAYMENT_GATEWAY_ERROR', err.message || 'Unable to create Razorpay order.');
+    }
+  }
+
+  async function verifySubscriptionPayment(
+    user,
+    {
+      plan: planId = 'pro-quarterly',
+      razorpay_order_id,
+      razorpay_payment_id,
+      razorpay_signature
+    } = {}
+  ) {
+    if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
+    const planMeta = SUBSCRIPTION_PLANS[planId];
+    if (!planMeta || planId === 'trial-5-day') {
+      return fail('INVALID_PLAN', 'Choose a valid paid subscription plan.');
+    }
+    if (planMeta.comingSoon) {
+      return fail('PLAN_COMING_SOON', 'Lifetime Plan is coming soon.');
+    }
+    if (!gateway.isConfigured()) {
+      return fail(
+        'RAZORPAY_NOT_CONFIGURED',
+        'Razorpay keys are not configured. Add RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET in billium/server/.env.'
+      );
+    }
+
+    const orderId = String(razorpay_order_id || '').trim();
+    const paymentId = String(razorpay_payment_id || '').trim();
+    const signature = String(razorpay_signature || '').trim();
+    if (!orderId || !paymentId || !signature) {
+      return fail(
+        'VALIDATION_ERROR',
+        'razorpay_order_id, razorpay_payment_id, and razorpay_signature are required.'
+      );
+    }
+
+    const valid = gateway.verifyPaymentSignature({ orderId, paymentId, signature });
+    if (!valid) {
+      return fail('PAYMENT_VERIFICATION_FAILED', 'Razorpay payment signature verification failed.');
+    }
+
+    const { plan, startedAt, expiresAt } = computeSubscriptionTimestamps(planId);
+    const startedIso = startedAt.toISOString();
+    const expiresIso = expiresAt ? expiresAt.toISOString() : null;
+
+    const updated = await store.mutate(user.id, (next) => {
+      next.subscriptionStatus = 'active';
+      next.subscriptionPlan = plan.id;
+      next.subscribedAt = startedIso;
+      next.subscriptionExpiresAt = expiresIso;
+      next.updatedAt = startedIso;
+    });
+
+    let subscriptionRecord = null;
+    if (typeof store.createSubscriptionRecord === 'function') {
+      subscriptionRecord = await store.createSubscriptionRecord({
+        userId: updated.id,
+        email: updated.email,
+        plan: plan.id,
+        planLabel: plan.label,
+        priceInr: plan.priceInr,
+        durationDays: plan.durationDays,
+        startedAt,
+        expiresAt,
+        status: 'active',
+        paymentProvider: 'razorpay',
+        paymentStatus: 'paid',
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        razorpaySignature: signature
+      });
+    }
+
+    return ok({
+      user: sanitizeUser(updated),
+      subscription: evaluateSubscription(updated),
+      record: subscriptionRecord,
+      payment: {
+        provider: 'razorpay',
+        orderId,
+        paymentId,
+        verified: true
+      }
     });
   }
 
@@ -408,10 +580,23 @@ function createAuthService({ store, config, mailer }) {
     });
   }
 
-  function logout() {
+  async function logout(user) {
+    if (user && user.id) {
+      await store.mutate(user.id, (next) => {
+        next.activeSessionId = null;
+        next.updatedAt = new Date().toISOString();
+      });
+      if (typeof onSessionChange === 'function') {
+        onSessionChange({
+          userId: user.id,
+          activeSessionId: null,
+          reason: 'TOKEN_REVOKED'
+        });
+      }
+    }
     return ok({
       loggedOut: true,
-      message: 'Stateless JWT: delete the token from the client token store.'
+      message: 'Session ended on server and client.'
     });
   }
 
@@ -420,7 +605,11 @@ function createAuthService({ store, config, mailer }) {
     signup: register,
     login,
     getSession,
+    checkSession,
     subscribe,
+    getPaymentConfig,
+    createSubscriptionOrder,
+    verifySubscriptionPayment,
     getSubscriptionStatus,
     listPlans,
     validateEmailAddress,

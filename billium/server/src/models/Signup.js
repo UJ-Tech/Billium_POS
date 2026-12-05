@@ -29,6 +29,7 @@ const signupSchema = new mongoose.Schema(
     role: { type: String, enum: ['cashier', 'manager', 'kitchen'], default: 'cashier' },
     passwordHash: { type: String, required: true },
     tokenVersion: { type: Number, default: 0 },
+    activeSessionId: { type: String, default: null },
     signupAt: { type: Date, default: Date.now },
     lastLoginAt: { type: Date, default: null },
     passwordChangedAt: { type: Date, default: null },
@@ -44,7 +45,7 @@ const signupSchema = new mongoose.Schema(
     },
     subscriptionPlan: {
       type: String,
-      enum: ['trial-5-day', 'pro-monthly', 'pro-yearly', 'lifetime-pc'],
+      enum: ['trial-5-day', 'pro-monthly', 'pro-quarterly', 'pro-yearly', 'lifetime-pc'],
       default: 'trial-5-day'
     },
     subscribedAt: { type: Date, default: null },

@@ -14,6 +14,7 @@ function toPlainUser(doc) {
     role: obj.role || 'cashier',
     passwordHash: obj.passwordHash,
     tokenVersion: Number(obj.tokenVersion || 0),
+    activeSessionId: obj.activeSessionId || null,
     signupAt: obj.signupAt ? new Date(obj.signupAt).toISOString() : null,
     createdAt: obj.createdAt ? new Date(obj.createdAt).toISOString() : null,
     updatedAt: obj.updatedAt ? new Date(obj.updatedAt).toISOString() : null,
@@ -95,6 +96,7 @@ class MongoUserStore {
     doc.role = plain.role || doc.role;
     doc.passwordHash = plain.passwordHash;
     doc.tokenVersion = Number(plain.tokenVersion || 0);
+    doc.activeSessionId = plain.activeSessionId || null;
     doc.lastLoginAt = plain.lastLoginAt ? new Date(plain.lastLoginAt) : doc.lastLoginAt;
     doc.passwordChangedAt = plain.passwordChangedAt ? new Date(plain.passwordChangedAt) : doc.passwordChangedAt;
     doc.reset = plain.reset
