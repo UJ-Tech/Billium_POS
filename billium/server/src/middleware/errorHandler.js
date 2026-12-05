@@ -12,6 +12,9 @@ function errorHandler(err, req, res, next) {
   }
 
   const status = Number(err.status || err.statusCode) || 500;
+  if (err.code && (status < 500 || err.name === 'AppError')) {
+    return sendFail(res, status, err.code, err.message || 'Request failed.');
+  }
   const message =
     status >= 500 && process.env.NODE_ENV === 'production'
       ? 'Internal server error.'
