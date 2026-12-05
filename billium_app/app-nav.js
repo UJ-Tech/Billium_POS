@@ -159,7 +159,9 @@
     if (!targetPill) return;
     if (lic.mode === 'licensed') {
       targetPill.className = 'pill pill-ok';
-      targetPill.textContent = 'Subscribed (' + (lic.plan || 'Pro') + ')';
+      const label = lic.planLabel || lic.plan || 'Pro';
+      const dur = lic.daysRemaining != null ? ' • ' + lic.daysRemaining + 'd left' : ' • Lifetime';
+      targetPill.textContent = 'Subscribed (' + label + dur + ')';
     } else if (lic.expired || lic.mode === 'expired') {
       targetPill.className = 'pill pill-danger';
       targetPill.textContent = 'Trial Expired — Upgrade';
@@ -1972,8 +1974,9 @@
       api.auth.session().then(function (res) {
         if (res && res.ok) {
           if (connPill) {
-            connPill.className = 'pill pill-ok';
-            connPill.textContent = 'Connected to Billium Backend';
+            const storage = res.data && res.data.storage === 'mongodb' ? 'MongoDB' : 'Local Fallback';
+            connPill.className = res.data && res.data.storage === 'mongodb' ? 'pill pill-ok' : 'pill pill-warn';
+            connPill.textContent = 'Connected (' + storage + ')';
           }
           if (res.data && res.data.license && res.data.license.expired && subPanel) {
             subPanel.classList.remove('hidden');
@@ -2001,7 +2004,11 @@
               setStatus('err', (res && res.error && res.error.message) || 'Subscription failed.');
               return;
             }
-            setStatus('ok', 'Subscription activated! Redirecting…');
+            const lic = res.data && res.data.license ? res.data.license : {};
+            const expText = lic.subscriptionExpiresAt
+              ? 'Active until ' + new Date(lic.subscriptionExpiresAt).toLocaleDateString()
+              : 'Lifetime access active';
+            setStatus('ok', (lic.planLabel || 'Subscription') + ' activated (' + expText + '). Redirecting…');
             setTimeout(function () { navigateTo(nextRoute); }, 550);
           });
         });
