@@ -1,0 +1,20 @@
+{
+  "name": "billium-desktop",
+  "version": "1.0.0",
+  "description": "Billium: Offline-first Windows Desktop POS & Kitchen Display System (KDS) — Modular Scaffold",
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "electron .",
+    "web": "node server.js",
+    "dev": "node server.js",
+    "auth": "npm --prefix server run start",
+    "auth:test": "npm --prefix server test",
+    "lint": "node -e \"console.log('Add ESLint config for modular billium scaffold')\"",
+    "test": "node -e \"console.log('Add unit and E2E smoke tests per module')\""
+  },
+  "author": "Ujjwalit Technologies Pvt Ltd",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^29.0.0"
+  }
+}

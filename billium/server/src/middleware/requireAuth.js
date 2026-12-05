@@ -1,0 +1,49 @@
+/* Bearer-token authentication middleware.
+   Verifies the JWT, re-loads the user, and rejects tokens revoked by a
+   password change (tokenVersion mismatch). */
+const { verifyAccessToken } = require('../utils/jwt');
+const { sendFail } = require('../utils/response');
+
+function createRequireAuth({ store }) {
+  return function requireAuth(req, res, next) {
+    const header = req.headers.authorization || '';
+    const [scheme, token] = header.split(/\s+/);
+
+    if (!/^Bearer$/i.test(scheme || '') || !token) {
+      return sendFail(
+        res,
+        401,
+        'UNAUTHENTICATED',
+        'Provide an Authorization: Bearer <token> header.'
+      );
+    }
+
+    let decoded;
+    try {
+      decoded = verifyAccessToken(token);
+    } catch (err) {
+      const expired = err.name === 'TokenExpiredError';
+      return sendFail(
+        res,
+        401,
+        expired ? 'TOKEN_EXPIRED' : 'INVALID_TOKEN',
+        expired ? 'Session expired. Log in again.' : 'Invalid authentication token.'
+      );
+    }
+
+    const user = store.findById(decoded.sub);
+    if (!user) {
+      return sendFail(res, 401, 'UNAUTHENTICATED', 'Account no longer exists.');
+    }
+    if (Number(decoded.tv || 0) !== Number(user.tokenVersion || 0)) {
+      return sendFail(res, 401, 'TOKEN_REVOKED', 'Session is no longer valid. Log in again.');
+    }
+
+    req.auth = decoded;
+    req.user = user;
+    req.token = token;
+    return next();
+  };
+}
+
+module.exports = { createRequireAuth };

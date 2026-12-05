@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Billium — Auth Server</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">B</div>
+      <div>
+        <div class="brand-name">Billium Auth</div>
+        <div class="brand-sub">Express · JWT · 7-day tokens</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="health" class="pill pill-muted">Checking server…</span>
+      <a class="link" href="/api/health" target="_blank" rel="noreferrer">/api/health</a>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel">
+      <div class="tabs" role="tablist" aria-label="Auth actions">
+        <button class="tab" data-tab="signup" type="button">Sign up</button>
+        <button class="tab is-active" data-tab="login" type="button">Log in</button>
+        <button class="tab" data-tab="forgot" type="button">Forgot password</button>
+        <button class="tab" data-tab="reset" type="button">Reset password</button>
+      </div>
+
+      <!-- Sign up -->
+      <form id="form-signup" class="tab-panel" data-panel="signup" novalidate>
+        <h2>Create an account</h2>
+        <p class="hint">Email is validated and matched against known mail providers by regex.</p>
+
+        <label for="signup-name">Name</label>
+        <input id="signup-name" name="name" type="text" autocomplete="name" placeholder="Aarav Sharma" required>
+
+        <label for="signup-email">Email</label>
+        <input id="signup-email" name="email" type="email" autocomplete="email" placeholder="aarav@gmail.com" required>
+        <div id="provider-signup" class="provider">Enter an email to detect provider…</div>
+
+        <label for="signup-password">Password</label>
+        <input id="signup-password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 chars, 1 letter + 1 number" required>
+        <p class="hint">Minimum 8 characters with at least one letter and one number.</p>
+
+        <button class="btn btn-primary" type="submit">Create account</button>
+      </form>
+
+      <!-- Log in -->
+      <form id="form-login" class="tab-panel is-active" data-panel="login" novalidate>
+        <h2>Welcome back</h2>
+        <p class="hint">A signed JWT is returned and stored by the client token store.</p>
+
+        <label for="login-email">Email</label>
+        <input id="login-email" name="email" type="email" autocomplete="email" placeholder="aarav@gmail.com" required>
+
+        <label for="login-password">Password</label>
+        <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Your password" required>
+
+        <button class="btn btn-primary" type="submit">Log in</button>
+        <button class="btn btn-ghost" type="button" data-goto="forgot">Forgot your password?</button>
+      </form>
+
+      <!-- Forgot password -->
+      <form id="form-forgot" class="tab-panel" data-panel="forgot" novalidate>
+        <h2>Forgot password</h2>
+        <p class="hint">We create a reset token with <code>createdAt</code> + a 7-day expiry. With no SMTP provider configured, the link is written to <code>data/outbox.log</code>.</p>
+
+        <label for="forgot-email">Email</label>
+        <input id="forgot-email" name="email" type="email" autocomplete="email" placeholder="aarav@gmail.com" required>
+        <div id="provider-forgot" class="provider">Enter an email to detect provider…</div>
+
+        <button class="btn btn-primary" type="submit">Send reset link</button>
+        <div id="forgot-result" class="result" hidden></div>
+      </form>
+
+      <!-- Reset password -->
+      <form id="form-reset" class="tab-panel" data-panel="reset" novalidate>
+        <h2>Reset password</h2>
+        <p class="hint">Paste the reset token from the email (or use the dev token above). Reset tokens expire 7 days after creation. Changing the password revokes older JWTs.</p>
+
+        <label for="reset-token">Reset token</label>
+        <input id="reset-token" name="token" type="text" autocomplete="off" placeholder="64-character token" required>
+
+        <label for="reset-password">New password</label>
+        <input id="reset-password" name="password" type="password" autocomplete="new-password" placeholder="At least 8 chars, 1 letter + 1 number" required>
+
+        <button class="btn btn-primary" type="submit">Update password</button>
+      </form>
+    </section>
+
+    <aside class="panel session-panel">
+      <div class="session-head">
+        <div>
+          <h2>Client token store</h2>
+          <p class="hint">localStorage key <code>billium.auth.session.v1</code></p>
+        </div>
+        <span id="session-badge" class="pill pill-muted">Signed out</span>
+      </div>
+
+      <div id="session-empty" class="empty">
+        <p>No token stored yet. Sign up or log in and the returned JWT will appear here.</p>
+        <ul class="plain-list">
+          <li>Tokens are sent as <code>Authorization: Bearer &lt;token&gt;</code>.</li>
+          <li>Session lifetime: <strong>7 days</strong> after issue.</li>
+          <li>Password reset lifetime: <strong>7 days</strong> after creation.</li>
+        </ul>
+      </div>
+
+      <div id="session-content" hidden>
+        <div class="avatar-row">
+          <div id="session-avatar" class="avatar">A</div>
+          <div>
+            <div id="session-name" class="session-name">—</div>
+            <div id="session-email" class="session-email">—</div>
+          </div>
+        </div>
+
+        <dl class="meta">
+          <div><dt>Email provider</dt><dd id="meta-provider">—</dd></div>
+          <div><dt>Account created</dt><dd id="meta-created">—</dd></div>
+          <div><dt>Token issued</dt><dd id="meta-issued">—</dd></div>
+          <div><dt>Token expires</dt><dd id="meta-expires">—</dd></div>
+          <div><dt>Remaining</dt><dd id="meta-remaining">—</dd></div>
+        </dl>
+
+        <label class="token-label" for="token-preview">Stored token</label>
+        <code id="token-preview" class="token-preview">—</code>
+
+        <div class="session-actions">
+          <button id="verify-session" class="btn btn-secondary" type="button">Verify session</button>
+          <button id="logout" class="btn btn-danger" type="button">Log out</button>
+        </div>
+      </div>
+
+      <div class="endpoints">
+        <div class="endpoints-title">API endpoints</div>
+        <code>POST /api/auth/register</code>
+        <code>POST /api/auth/login</code>
+        <code>GET  /api/auth/session</code>
+        <code>POST /api/auth/forgot-password</code>
+        <code>POST /api/auth/reset-password</code>
+        <code>POST /api/auth/validate-email</code>
+        <code>GET  /api/auth/providers</code>
+        <code>POST /api/auth/logout</code>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="token-store.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
