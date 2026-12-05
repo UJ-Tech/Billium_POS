@@ -252,4 +252,46 @@ test('Billium auth server end-to-end', async (t) => {
     assert.ok(html.includes('../api-bridge.js'));
     assert.ok(html.includes('../app-nav.js'));
   });
+
+  await t.test('session survives restart via persistent jwt-secret.key and renews 7-day inactivity TTL', async () => {
+    const { resolveJwtSecret } = require('../src/config');
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'development';
+    const restartDir = await fs.mkdtemp(path.join(os.tmpdir(), 'billium-restart-'));
+    try {
+      const secretRun1 = resolveJwtSecret(restartDir);
+      const secretRun2 = resolveJwtSecret(restartDir);
+      assert.equal(secretRun1, secretRun2, 'persistent jwt-secret.key reused across restarts');
+
+      const app1 = await createApp({ config: { dataDir: restartDir, useMongo: false }, rateLimit: false });
+      const srv1 = await listen(app1.app);
+      const client1 = makeClient(srv1.base);
+
+      const su = await client1('/api/auth/signup', {
+        body: { name: 'Restart User', email: 'restart@gmail.com', password: 'Billium123' }
+      });
+      assert.equal(su.status, 201);
+      const savedToken = su.json.data.token;
+      await new Promise((resolve) => srv1.server.close(resolve));
+
+      // Simulate restarting the server with the same dataDir (reading the persisted key)
+      const app2 = await createApp({ config: { dataDir: restartDir, useMongo: false }, rateLimit: false });
+      const srv2 = await listen(app2.app);
+      const client2 = makeClient(srv2.base);
+
+      const resumed = await client2('/api/auth/session', { token: savedToken });
+      assert.equal(resumed.status, 200);
+      assert.equal(resumed.json.data.authenticated, true);
+      assert.equal(resumed.json.data.user.email, 'restart@gmail.com');
+      assert.ok(resumed.json.data.token, 'sliding session renewal returns fresh JWT');
+      const expMs = Date.parse(resumed.json.data.expiresAt);
+      const issuedMs = Date.parse(resumed.json.data.issuedAt);
+      assert.ok(Math.abs(expMs - issuedMs - 7 * DAY_MS) < 5000, 'renewed token has 7-day TTL');
+
+      await new Promise((resolve) => srv2.server.close(resolve));
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+      await fs.rm(restartDir, { recursive: true, force: true });
+    }
+  });
 });

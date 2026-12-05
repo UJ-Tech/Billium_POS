@@ -78,8 +78,8 @@ function sanitizeUser(user) {
   };
 }
 
-function buildSession(user) {
-  const session = signAccessToken(user);
+function buildSession(user, jwtConfig) {
+  const session = signAccessToken(user, jwtConfig);
   return {
     ...session,
     user: sanitizeUser(user),
@@ -169,7 +169,7 @@ function createAuthService({ store, config, mailer }) {
       throw err;
     }
 
-    return ok(buildSession(user));
+    return ok(buildSession(user, config.jwt));
   }
 
   async function login({ email, password } = {}, meta = {}) {
@@ -205,7 +205,7 @@ function createAuthService({ store, config, mailer }) {
       }
     });
 
-    const session = buildSession(updated);
+    const session = buildSession(updated, config.jwt);
 
     if (typeof store.recordLogin === 'function') {
       await store.recordLogin({
@@ -227,11 +227,11 @@ function createAuthService({ store, config, mailer }) {
 
   async function getSession(user) {
     if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
+    // Sliding 7-day inactivity renewal: issue a fresh 7-day JWT on active session checks
+    const session = buildSession(user, config.jwt);
     return ok({
       authenticated: true,
-      user: sanitizeUser(user),
-      subscription: evaluateSubscription(user),
-      createdAt: user.createdAt
+      ...session
     });
   }
 

@@ -49,6 +49,9 @@
     try {
       localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(session));
     } catch (_) {}
+    if (window.billiumDesktop && typeof window.billiumDesktop.saveSession === 'function') {
+      try { window.billiumDesktop.saveSession(session); } catch (_) {}
+    }
     return session;
   }
 
@@ -56,6 +59,9 @@
     try {
       localStorage.removeItem(AUTH_STORAGE_KEY);
     } catch (_) {}
+    if (window.billiumDesktop && typeof window.billiumDesktop.clearSession === 'function') {
+      try { window.billiumDesktop.clearSession(); } catch (_) {}
+    }
   }
 
   function toLicenseShape(sub, user) {
@@ -314,7 +320,15 @@
           };
         }
         const storage = (health.data && health.data.storage) || 'json-fallback';
-        const stored = getStoredSession();
+        let stored = getStoredSession();
+        if ((!stored || !stored.token) && window.billiumDesktop && typeof window.billiumDesktop.getSession === 'function') {
+          try {
+            const diskSess = await window.billiumDesktop.getSession();
+            if (diskSess && diskSess.token) {
+              stored = saveStoredSession(diskSess);
+            }
+          } catch (_) {}
+        }
         if (!stored || !stored.token) {
           return {
             ok: true,
@@ -330,7 +344,10 @@
 
         const sessRes = await authGet('/api/auth/session', true);
         if (!sessRes || !sessRes.ok || !sessRes.data) {
-          clearStoredSession();
+          const code = sessRes && sessRes.error ? sessRes.error.code : '';
+          if (['TOKEN_EXPIRED', 'TOKEN_REVOKED', 'INVALID_TOKEN', 'UNAUTHENTICATED'].includes(code)) {
+            clearStoredSession();
+          }
           return {
             ok: true,
             data: {
@@ -345,6 +362,10 @@
 
         saveStoredSession({
           ...stored,
+          token: sessRes.data.token || stored.token,
+          tokenType: sessRes.data.tokenType || stored.tokenType || 'Bearer',
+          issuedAt: sessRes.data.issuedAt || stored.issuedAt || null,
+          expiresAt: sessRes.data.expiresAt || stored.expiresAt || null,
           user: sessRes.data.user,
           subscription: sessRes.data.subscription
         });
@@ -353,6 +374,9 @@
           ok: true,
           data: {
             authenticated: true,
+            token: sessRes.data.token || stored.token,
+            issuedAt: sessRes.data.issuedAt || stored.issuedAt || null,
+            expiresAt: sessRes.data.expiresAt || stored.expiresAt || null,
             user: sessRes.data.user,
             subscription: sessRes.data.subscription,
             license,

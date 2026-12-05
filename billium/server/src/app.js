@@ -18,10 +18,19 @@ const { createSubscriptionRouter } = require('./routes/subscriptionRoutes');
 const { sendOk } = require('./utils/response');
 
 function mergeConfig(overrides = {}) {
+  const dataDir = overrides.dataDir || baseConfig.dataDir;
+  const customJwt = overrides.jwt || {};
+  const resolvedSecret =
+    customJwt.secret ||
+    (overrides.dataDir && typeof baseConfig.resolveJwtSecret === 'function'
+      ? baseConfig.resolveJwtSecret(dataDir)
+      : baseConfig.jwt.secret);
+
   return {
     ...baseConfig,
     ...overrides,
-    jwt: { ...baseConfig.jwt, ...(overrides.jwt || {}) },
+    dataDir,
+    jwt: { ...baseConfig.jwt, ...customJwt, secret: resolvedSecret },
     reset: { ...baseConfig.reset, ...(overrides.reset || {}) },
     email: { ...baseConfig.email, ...(overrides.email || {}) },
     rateLimit: { ...baseConfig.rateLimit, ...(overrides.rateLimit || {}) }
@@ -44,7 +53,7 @@ async function createApp(options = {}) {
   }
   const mailer = options.mailer || createConsoleMailer({ dataDir: config.dataDir });
   const auth = createAuthService({ store, config, mailer });
-  const requireAuth = createRequireAuth({ store });
+  const requireAuth = createRequireAuth({ store, jwtConfig: config.jwt });
   const rateLimit =
     options.rateLimit === false
       ? null

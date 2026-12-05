@@ -3,7 +3,7 @@
 const { verifyAccessToken } = require('../utils/jwt');
 const { sendFail } = require('../utils/response');
 
-function createRequireAuth({ store }) {
+function createRequireAuth({ store, jwtConfig }) {
   return async function requireAuth(req, res, next) {
     try {
       const header = req.headers.authorization || '';
@@ -20,7 +20,7 @@ function createRequireAuth({ store }) {
 
       let decoded;
       try {
-        decoded = verifyAccessToken(token);
+        decoded = verifyAccessToken(token, jwtConfig);
       } catch (err) {
         const expired = err.name === 'TokenExpiredError';
         return sendFail(

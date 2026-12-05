@@ -9,7 +9,8 @@ function toIso(seconds) {
   return new Date(seconds * 1000).toISOString();
 }
 
-function signAccessToken(user) {
+function signAccessToken(user, jwtConfig) {
+  const cfg = jwtConfig || config.jwt;
   const token = jwt.sign(
     {
       sub: String(user.id),
@@ -17,11 +18,11 @@ function signAccessToken(user) {
       emailProvider: user.emailProvider ? user.emailProvider.id : 'other',
       tv: Number(user.tokenVersion || 0)
     },
-    config.jwt.secret,
+    cfg.secret,
     {
-      issuer: config.jwt.issuer,
-      audience: config.jwt.audience,
-      expiresIn: `${config.jwt.tokenTtlDays}d`
+      issuer: cfg.issuer,
+      audience: cfg.audience,
+      expiresIn: `${cfg.tokenTtlDays}d`
     }
   );
 
@@ -35,10 +36,11 @@ function signAccessToken(user) {
   };
 }
 
-function verifyAccessToken(token) {
-  return jwt.verify(token, config.jwt.secret, {
-    issuer: config.jwt.issuer,
-    audience: config.jwt.audience
+function verifyAccessToken(token, jwtConfig) {
+  const cfg = jwtConfig || config.jwt;
+  return jwt.verify(token, cfg.secret, {
+    issuer: cfg.issuer,
+    audience: cfg.audience
   });
 }
 

@@ -567,6 +567,35 @@
       .catch(function () {});
   }
 
+  // Keep the 7-day inactivity session alive while the user actively uses the app
+  (function initActivitySessionRefresh() {
+    if (isInIframe || !hasLiveBackend || !api || !api.auth || !api.auth.session) return;
+    const REFRESH_INTERVAL_MS = 15 * 60 * 1000;
+    let lastRefreshMs = Date.now();
+    let refreshing = false;
+
+    function maybeRefreshSession() {
+      if (!isAuthenticated || refreshing) return;
+      const now = Date.now();
+      if (now - lastRefreshMs < REFRESH_INTERVAL_MS) return;
+      refreshing = true;
+      lastRefreshMs = now;
+      api.auth.session().then(function (res) {
+        if (res && res.ok && res.data && !res.data.authenticated) {
+          isAuthenticated = false;
+          currentLicense = null;
+          syncAuthButtons();
+        }
+      }).catch(function () {}).finally(function () {
+        refreshing = false;
+      });
+    }
+
+    document.addEventListener('click', maybeRefreshSession, true);
+    document.addEventListener('keydown', maybeRefreshSession, true);
+    window.addEventListener('focus', maybeRefreshSession);
+  })();
+
   // Click delegation for all [data-route], brand, and [data-action]
   document.addEventListener('click', function (e) {
     const routeEl = e.target.closest('[data-route]');

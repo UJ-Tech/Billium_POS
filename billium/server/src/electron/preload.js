@@ -7,5 +7,8 @@ contextBridge.exposeInMainWorld('billiumDesktop', {
   openKdsWindow: () => ipcRenderer.invoke('desktop:open-kds'),
   closeKdsWindow: () => ipcRenderer.invoke('desktop:close-kds'),
   printCurrentWindow: () => ipcRenderer.invoke('desktop:print-window'),
+  getSession: () => ipcRenderer.invoke('desktop:session-get'),
+  saveSession: (sessionObj) => ipcRenderer.invoke('desktop:session-save', sessionObj),
+  clearSession: () => ipcRenderer.invoke('desktop:session-clear'),
   getAppInfo: () => ipcRenderer.invoke('desktop:get-app-info')
 });

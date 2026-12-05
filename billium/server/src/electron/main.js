@@ -1,6 +1,7 @@
 /* Electron Main Process Entrypoint inside billium/server
    Boots the Express + MongoDB backend on an ephemeral local port and opens the Windows desktop window. */
 const path = require('path');
+const fs = require('fs');
 const { app, BrowserWindow, ipcMain, screen } = require('electron');
 
 const { createApp } = require('../app');
@@ -83,6 +84,69 @@ function openKdsWindow() {
   return { ok: true, opened: true };
 }
 
+function getSessionFilePath() {
+  return path.join(app.getPath('userData'), 'billium-data', 'session.json');
+}
+
+function readPersistedSession() {
+  const file = getSessionFilePath();
+  try {
+    const raw = fs.readFileSync(file, 'utf8');
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.token) return null;
+    if (parsed.expiresAt && Date.now() >= Date.parse(parsed.expiresAt)) {
+      fs.rmSync(file, { force: true });
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
+
+function writePersistedSession(sessionObj) {
+  const file = getSessionFilePath();
+  if (!sessionObj || !sessionObj.token) {
+    try { fs.rmSync(file, { force: true }); } catch (_) {}
+    return { ok: true, cleared: true };
+  }
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(sessionObj, null, 2), { encoding: 'utf8', mode: 0o600 });
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function clearPersistedSession() {
+  try {
+    fs.rmSync(getSessionFilePath(), { force: true });
+  } catch (_) {}
+  return { ok: true };
+}
+
+function listenOnPreferredPort(expressApp, preferredPort, host) {
+  return new Promise((resolve, reject) => {
+    const tryListen = (portToTry, allowFallback) => {
+      const server = expressApp.listen(portToTry, host);
+      const onError = (err) => {
+        if (allowFallback && err && err.code === 'EADDRINUSE') {
+          tryListen(0, false);
+          return;
+        }
+        reject(err);
+      };
+      server.once('error', onError);
+      server.once('listening', () => {
+        server.removeListener('error', onError);
+        resolve(server);
+      });
+    };
+    tryListen(preferredPort, preferredPort !== 0);
+  });
+}
+
 function registerDesktopIpc() {
   ipcMain.handle('desktop:open-kds', () => openKdsWindow());
   ipcMain.handle('desktop:close-kds', () => {
@@ -94,6 +158,9 @@ function registerDesktopIpc() {
     if (win) win.webContents.print({ silent: false, printBackground: true });
     return { ok: true };
   });
+  ipcMain.handle('desktop:session-get', () => readPersistedSession());
+  ipcMain.handle('desktop:session-save', (_event, sessionObj) => writePersistedSession(sessionObj));
+  ipcMain.handle('desktop:session-clear', () => clearPersistedSession());
   ipcMain.handle('desktop:get-app-info', () => ({
     ok: true,
     data: {
@@ -108,19 +175,16 @@ function registerDesktopIpc() {
 
 async function startDesktopApp() {
   const userDataDir = path.join(app.getPath('userData'), 'billium-data');
+  const preferredPort = Number.parseInt(process.env.PORT, 10) || 4310;
   const { app: expressApp, config } = await createApp({
     config: {
       dataDir: userDataDir,
       host: '127.0.0.1',
-      port: 0
+      port: preferredPort
     }
   });
 
-  httpServer = expressApp.listen(0, '127.0.0.1');
-  await new Promise((resolve, reject) => {
-    httpServer.once('listening', resolve);
-    httpServer.once('error', reject);
-  });
+  httpServer = await listenOnPreferredPort(expressApp, preferredPort, '127.0.0.1');
 
   const addr = httpServer.address();
   baseUrl = `http://127.0.0.1:${addr.port}`;

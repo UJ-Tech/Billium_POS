@@ -1,5 +1,6 @@
 /* Centralized environment configuration for the Billium auth server. */
 const path = require('path');
+const fs = require('fs');
 const crypto = require('crypto');
 
 require('dotenv').config({ path: path.join(__dirname, '..', '.env') });
@@ -24,7 +25,7 @@ function resolveDataDir() {
     : path.resolve(__dirname, '..', configured);
 }
 
-function resolveJwtSecret() {
+function resolveJwtSecret(dataDir) {
   const configured = process.env.JWT_SECRET;
   if (configured && configured.trim()) return configured.trim();
   if (IS_PRODUCTION) {
@@ -32,7 +33,20 @@ function resolveJwtSecret() {
       'JWT_SECRET is required in production. Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"'
     );
   }
-  // Development-only fallback; restarts invalidate old tokens when not set.
+  const targetDir = dataDir || resolveDataDir();
+  if (dataDir || process.env.NODE_ENV !== 'test') {
+    const secretFile = path.join(targetDir, 'jwt-secret.key');
+    try {
+      const existing = fs.readFileSync(secretFile, 'utf8').trim();
+      if (existing.length >= 32) return existing;
+    } catch (_) {}
+    try {
+      fs.mkdirSync(targetDir, { recursive: true });
+      const generated = `billium-${crypto.randomBytes(32).toString('hex')}`;
+      fs.writeFileSync(secretFile, generated, { encoding: 'utf8', mode: 0o600 });
+      return generated;
+    } catch (_) {}
+  }
   return `dev-only-${crypto.randomBytes(24).toString('hex')}`;
 }
 
@@ -67,3 +81,4 @@ const config = {
 };
 
 module.exports = config;
+module.exports.resolveJwtSecret = resolveJwtSecret;
