@@ -16,5 +16,8 @@
   "license": "MIT",
   "devDependencies": {
     "electron": "^29.0.0"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0"
   }
 }
