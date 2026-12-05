@@ -105,8 +105,6 @@ function validateDisplayName(name) {
 
 function createAuthService({ store, config, mailer, razorpay, onSessionChange }) {
   const gateway = razorpay || createRazorpayService({ config });
-  async function register({ name, email, password, role = 'cashier' } = {}) {
-function createAuthService({ store, config, mailer }) {
   async function register({ name, email, password, role: requestedRole } = {}) {
     const nameError = validateDisplayName(name);
     if (nameError) return fail('VALIDATION_ERROR', nameError);
