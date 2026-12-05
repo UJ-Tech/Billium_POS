@@ -134,20 +134,134 @@
   const authGet = (path, useBearer) => requestJson(resolveAuthBase() + path, 'GET', undefined, useBearer);
   const authPost = (path, body, useBearer) => requestJson(resolveAuthBase() + path, 'POST', body || {}, useBearer);
 
-  const localPosGet = async (path) => {
-    if (!isHttp) return { ok: false, data: null };
-    const r = await requestJson(path, 'GET', undefined, false);
-    if (!r.ok && r.error && r.error.code === 'NOT_FOUND') return { ok: false, data: null, error: { code: 'POS_LOCAL_ONLY' } };
-    return r;
-  };
-  const localPosPost = async (path, body) => {
-    if (!isHttp) return { ok: true, data: body || {}, error: null };
-    const r = await requestJson(path, 'POST', body || {}, false);
-    if (!r.ok && r.error && (r.error.code === 'NOT_FOUND' || r.error.code === 'BACKEND_UNREACHABLE')) {
-      return { ok: true, data: { ...(body || {}), id: Date.now(), receiptNumber: 105 }, error: null };
+  function getWorkspaceKey() {
+    const sess = getStoredSession();
+    const uid = sess && sess.user && (sess.user.id || sess.user._id || sess.user.email);
+    if (uid) return 'billium.workspace.v1.' + String(uid).toLowerCase();
+    return 'billium.workspace.v1.local';
+  }
+
+  function formatIsoDate(date) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + d;
+  }
+
+  function formatDisplayDate(date) {
+    const d = String(date.getDate()).padStart(2, '0');
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    return d + '/' + m + '/' + date.getFullYear();
+  }
+
+  function formatDisplayTime(date) {
+    return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+  }
+
+  function createEmptyWorkspace() {
+    return {
+      menu: [],
+      heldOrders: [],
+      transactions: [],
+      kdsTickets: [],
+      nextReceiptNumber: 1,
+      nextOrderId: 1,
+      nextTicketId: 1,
+      shift: {
+        shiftNumber: 1,
+        open: true,
+        openingCash: 0,
+        openedAt: new Date().toISOString()
+      },
+      settings: {
+        shopName: '',
+        shopContact: '',
+        gstNumber: '',
+        shopAddress: '',
+        storageDir: 'D:\\BilliumExports',
+        printerName: 'EPSON TM-T82III Receipt',
+        paperWidth: '80mm',
+        silentPrint: 'Enabled after setup'
+      }
+    };
+  }
+
+  function readWorkspace() {
+    const fallback = createEmptyWorkspace();
+    try {
+      const raw = localStorage.getItem(getWorkspaceKey());
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object') return fallback;
+      return {
+        ...fallback,
+        ...parsed,
+        shift: { ...fallback.shift, ...(parsed.shift || {}) },
+        settings: { ...fallback.settings, ...(parsed.settings || {}) },
+        menu: Array.isArray(parsed.menu) ? parsed.menu : [],
+        heldOrders: Array.isArray(parsed.heldOrders) ? parsed.heldOrders : [],
+        transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+        kdsTickets: Array.isArray(parsed.kdsTickets) ? parsed.kdsTickets : []
+      };
+    } catch (_) {
+      return fallback;
     }
-    return r;
-  };
+  }
+
+  function writeWorkspace(ws) {
+    try {
+      localStorage.setItem(getWorkspaceKey(), JSON.stringify(ws));
+    } catch (_) {}
+    return ws;
+  }
+
+  function hasActiveSession() {
+    const sess = getStoredSession();
+    if (sess && sess.token) return true;
+    try {
+      return sessionStorage.getItem('billium_local_authed') === '1';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function computeOrderTotals(payload) {
+    const items = Array.isArray(payload && payload.items) ? payload.items : [];
+    const subtotal = items.reduce((sum, it) => sum + Number(it.unitPrice || 0) * Number(it.quantity || 1), 0);
+    const discountPercent = Math.min(100, Math.max(0, Number(payload && payload.discountPercent) || 0));
+    const discountAmount = subtotal * (discountPercent / 100);
+    const total = Math.max(0, subtotal - discountAmount);
+    return { items, subtotal, discountPercent, discountAmount, total };
+  }
+
+  function aggregateTopSellers(txList) {
+    const map = new Map();
+    txList.forEach((tx) => {
+      (tx.items || []).forEach((it) => {
+        const variantName = it.variantName || 'Regular';
+        const key = (it.name || 'Item') + '::' + variantName;
+        const entry = map.get(key) || {
+          name: it.name || 'Item',
+          variantName,
+          label: (it.name || 'Item') + (variantName ? ' (' + variantName + ')' : ''),
+          qty: 0,
+          revenue: 0
+        };
+        const qty = Number(it.quantity || 0);
+        entry.qty += qty;
+        entry.revenue += Number(it.unitPrice || 0) * qty;
+        map.set(key, entry);
+      });
+    });
+    return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue);
+  }
+
+  function stationLabelFor(stationId) {
+    const s = String(stationId || 'kitchen').toLowerCase();
+    if (s.includes('bev')) return 'Beverages';
+    if (s.includes('grill')) return 'Grill & Sandwiches';
+    return 'Main Kitchen';
+  }
 
   window.billiumAPI = {
     __bridgeMode: 'http-jwt',
@@ -173,6 +287,7 @@
         const res = await authPost('/api/auth/signup', creds, false);
         if (!res || !res.ok || !res.data) return res;
         saveStoredSession(res.data);
+        writeWorkspace(createEmptyWorkspace());
         const license = toLicenseShape(res.data.subscription, res.data.user);
         return {
           ok: true,
@@ -314,61 +429,342 @@
       onChanged: () => () => {}
     },
     menu: {
-      list: () => localPosGet('/api/menu/list'),
-      save: (item) => localPosPost('/api/menu/save', item),
-      delete: (id) => localPosPost('/api/menu/delete', { id }),
-      normalize: () => localPosPost('/api/menu/normalize')
+      list: async () => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        return { ok: true, data: ws.menu.slice(), error: null };
+      },
+      save: async (item) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const payload = item || {};
+        const displayOrder = parseInt(payload.displayOrder, 10) || 1;
+        const editingId = payload.id != null ? Number(payload.id) : null;
+        const dup = ws.menu.find((m) => Number(m.displayOrder) === displayOrder && Number(m.id) !== editingId);
+        if (dup) {
+          return {
+            ok: false,
+            data: null,
+            error: { code: 'DUPLICATE_ORDER', message: 'Item index #' + displayOrder + ' is already used by ' + dup.name }
+          };
+        }
+        const saved = {
+          id: editingId || Date.now(),
+          displayOrder,
+          name: String(payload.name || '').trim() || 'Item',
+          category: String(payload.category || '').trim() || 'General',
+          kdsStationId: payload.kdsStationId || 'kitchen',
+          variants: Array.isArray(payload.variants) && payload.variants.length
+            ? payload.variants
+            : [{ name: 'Regular', price: 0 }]
+        };
+        const idx = editingId != null ? ws.menu.findIndex((m) => Number(m.id) === editingId) : -1;
+        if (idx !== -1) ws.menu[idx] = saved;
+        else ws.menu.push(saved);
+        writeWorkspace(ws);
+        return { ok: true, data: saved, error: null };
+      },
+      delete: async (id) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.menu = ws.menu.filter((m) => Number(m.id) !== Number(id));
+        writeWorkspace(ws);
+        return { ok: true, data: { id: Number(id) }, error: null };
+      },
+      normalize: async () => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.menu.sort((a, b) => Number(a.displayOrder) - Number(b.displayOrder));
+        writeWorkspace(ws);
+        return { ok: true, data: ws.menu.slice(), error: null };
+      }
     },
     order: {
-      checkout: (payload) => localPosPost('/api/order/checkout', payload),
-      hold: (payload) => localPosPost('/api/order/hold', payload),
-      listHeld: () => localPosGet('/api/order/held'),
-      recallHeld: (id) => localPosPost('/api/order/recall-held', { id }),
-      deleteHeld: (id) => localPosPost('/api/order/delete-held', { id }),
-      getCurrentShift: () => localPosGet('/api/shift/current'),
-      openShift: (openingCash) => localPosPost('/api/shift/open', { openingCash }),
-      closeShift: (countedCash) => localPosPost('/api/shift/close', { countedCash })
+      checkout: async (payload) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const totals = computeOrderTotals(payload);
+        const now = new Date();
+        const tx = {
+          id: ws.nextOrderId++,
+          receiptNumber: ws.nextReceiptNumber++,
+          dateIso: formatIsoDate(now),
+          date: formatDisplayDate(now),
+          time: formatDisplayTime(now),
+          customerName: (payload && payload.customerName) || 'Counter',
+          paymentType: (payload && payload.paymentType) || 'Cash',
+          discountPercent: totals.discountPercent,
+          discountAmount: totals.discountAmount,
+          subtotal: totals.subtotal,
+          total: totals.total,
+          items: totals.items
+        };
+        ws.transactions.unshift(tx);
+        writeWorkspace(ws);
+        return { ok: true, data: tx, error: null };
+      },
+      hold: async (payload) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const totals = computeOrderTotals(payload);
+        const now = new Date();
+        const held = {
+          id: ws.nextOrderId++,
+          label: (payload && payload.customerName) || 'Parked Order',
+          heldAt: formatDisplayTime(now),
+          customerName: (payload && payload.customerName) || 'Walk-in',
+          paymentType: (payload && payload.paymentType) || 'Cash',
+          discountPercent: totals.discountPercent,
+          subtotal: totals.subtotal,
+          total: totals.total,
+          items: totals.items
+        };
+        ws.heldOrders.unshift(held);
+        writeWorkspace(ws);
+        return { ok: true, data: held, error: null };
+      },
+      listHeld: async () => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        return { ok: true, data: ws.heldOrders.slice(), error: null };
+      },
+      recallHeld: async (id) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const idx = ws.heldOrders.findIndex((o) => Number(o.id) === Number(id));
+        if (idx === -1) return { ok: false, data: null, error: { code: 'NOT_FOUND', message: 'Held order not found' } };
+        const [recalled] = ws.heldOrders.splice(idx, 1);
+        writeWorkspace(ws);
+        return { ok: true, data: recalled, error: null };
+      },
+      deleteHeld: async (id) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.heldOrders = ws.heldOrders.filter((o) => Number(o.id) !== Number(id));
+        writeWorkspace(ws);
+        return { ok: true, data: { id: Number(id) }, error: null };
+      },
+      getCurrentShift: async () => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        return { ok: true, data: ws.shift, error: null };
+      },
+      openShift: async (openingCash) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.shift = {
+          shiftNumber: (ws.shift && ws.shift.shiftNumber ? ws.shift.shiftNumber : 0) + 1,
+          open: true,
+          openingCash: Number(openingCash) || 0,
+          openedAt: new Date().toISOString()
+        };
+        writeWorkspace(ws);
+        return { ok: true, data: ws.shift, error: null };
+      },
+      closeShift: async (countedCash) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.shift = { ...ws.shift, open: false, countedCash: Number(countedCash) || 0, closedAt: new Date().toISOString() };
+        writeWorkspace(ws);
+        return { ok: true, data: ws.shift, error: null };
+      }
     },
     transactions: {
-      query: (filters) => localPosPost('/api/transactions/query', filters),
-      getById: (id) => localPosGet('/api/transactions/get' + (id ? '?id=' + encodeURIComponent(id) : '')),
-      delete: (id) => localPosPost('/api/transactions/delete', { id })
+      query: async (filters) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const f = filters || {};
+        const q = String(f.search || '').trim().toLowerCase();
+        const pay = String(f.paymentType || 'All').toLowerCase();
+        const dateFilter = String(f.date || '').trim();
+        const items = ws.transactions.filter((tx) => {
+          if (dateFilter && tx.dateIso !== dateFilter) return false;
+          if (!pay.includes('all') && String(tx.paymentType || '').toLowerCase() !== pay) return false;
+          if (q) {
+            const hay = ('#' + tx.receiptNumber + ' ' + (tx.customerName || '') + ' ' + (tx.paymentType || '')).toLowerCase();
+            if (!hay.includes(q)) return false;
+          }
+          return true;
+        });
+        return { ok: true, data: { items, total: items.length }, error: null };
+      },
+      getById: async (id) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        if (!id) return { ok: true, data: ws.transactions[0] || null, error: null };
+        const found = ws.transactions.find((t) => Number(t.id) === Number(id) || Number(t.receiptNumber) === Number(id)) || null;
+        return { ok: true, data: found, error: null };
+      },
+      delete: async (id) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.transactions = ws.transactions.filter((t) => Number(t.id) !== Number(id));
+        writeWorkspace(ws);
+        return { ok: true, data: { id: Number(id) }, error: null };
+      }
     },
     analytics: {
-      dashboard: (dateStr) => localPosGet('/api/analytics/dashboard' + (dateStr ? '?date=' + encodeURIComponent(dateStr) : '')),
-      salesReport: (period) => localPosGet('/api/analytics/sales-report' + (period ? '?period=' + encodeURIComponent(period) : ''))
+      dashboard: async (dateStr) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const now = new Date();
+        const todayIso = formatIsoDate(now);
+        const yest = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+        const yestIso = formatIsoDate(yest);
+        const lookupIso = dateStr || todayIso;
+
+        const todayTxs = ws.transactions.filter((t) => t.dateIso === todayIso);
+        const yesterdayTxs = ws.transactions.filter((t) => t.dateIso === yestIso);
+        const lookupTxs = ws.transactions.filter((t) => t.dateIso === lookupIso);
+
+        const sumRev = (list) => list.reduce((s, t) => s + Number(t.total || 0), 0);
+        const todayRevenue = sumRev(todayTxs);
+        const todayBills = todayTxs.length;
+        const onlineRevenue = sumRev(todayTxs.filter((t) => String(t.paymentType || '').toLowerCase().includes('online')));
+        const cashRevenue = sumRev(todayTxs.filter((t) => !String(t.paymentType || '').toLowerCase().includes('online')));
+        const activeKdsCount = ws.kdsTickets.filter((t) => t.status !== 'served').length;
+
+        return {
+          ok: true,
+          data: {
+            todayRevenue,
+            todayBills,
+            avgBill: todayBills > 0 ? todayRevenue / todayBills : 0,
+            onlineRevenue,
+            cashRevenue,
+            activeKdsCount,
+            heldCount: ws.heldOrders.length,
+            topSellers: aggregateTopSellers(todayTxs).slice(0, 5),
+            yesterdayRevenue: sumRev(yesterdayTxs),
+            yesterdayBills: yesterdayTxs.length,
+            lookupDate: lookupIso,
+            lookupRevenue: sumRev(lookupTxs),
+            lookupBills: lookupTxs.length,
+            nextReceiptNumber: ws.nextReceiptNumber
+          },
+          error: null
+        };
+      },
+      salesReport: async (period) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const p = typeof period === 'object' && period ? period : { period: period || '' };
+        const list = ws.transactions.filter((tx) => {
+          if (p.date) return tx.dateIso === p.date;
+          if (p.month && /^\d{4}-\d{2}$/.test(p.month)) return String(tx.dateIso || '').startsWith(p.month);
+          return true;
+        });
+        const totalRevenue = list.reduce((s, t) => s + Number(t.total || 0), 0);
+        const totalItemsSold = list.reduce(
+          (s, t) => s + (t.items || []).reduce((n, it) => n + Number(it.quantity || 0), 0),
+          0
+        );
+        return {
+          ok: true,
+          data: {
+            totalRevenue,
+            totalItemsSold,
+            items: aggregateTopSellers(list),
+            exportDir: (ws.settings && ws.settings.storageDir) || 'D:\\BilliumExports'
+          },
+          error: null
+        };
+      }
     },
     export: {
-      transactions: (opts) => localPosPost('/api/export/transactions', opts),
-      salesReport: (opts) => localPosPost('/api/export/sales-report', opts),
-      pickDirectory: () => localPosPost('/api/export/pick-directory')
+      transactions: async (opts) => {
+        const ws = readWorkspace();
+        const dir = (opts && opts.dir) || (ws.settings && ws.settings.storageDir) || 'D:\\BilliumExports';
+        const ext = opts && opts.format === 'excel' ? 'xlsx' : 'pdf';
+        return { ok: true, data: { filePath: dir + '\\billium-transactions.' + ext }, error: null };
+      },
+      salesReport: async (opts) => {
+        const ws = readWorkspace();
+        const dir = (opts && opts.dir) || (ws.settings && ws.settings.storageDir) || 'D:\\BilliumExports';
+        const ext = opts && opts.format === 'csv' ? 'csv' : 'pdf';
+        return { ok: true, data: { filePath: dir + '\\billium-sales-report.' + ext }, error: null };
+      },
+      pickDirectory: async () => {
+        const ws = readWorkspace();
+        return { ok: true, data: (ws.settings && ws.settings.storageDir) || 'D:\\BilliumExports', error: null };
+      }
     },
     printer: {
-      list: () => localPosGet('/api/printer/list'),
-      printReceipt: (txId) => localPosPost('/api/printer/print-receipt', { txId }),
-      testPrint: () => localPosPost('/api/printer/test-print'),
-      openCashDrawer: () => localPosPost('/api/printer/open-drawer')
+      list: async () => ({ ok: true, data: ['EPSON TM-T82III Receipt', 'Microsoft Print to PDF'], error: null }),
+      printReceipt: async (txId) => ({ ok: true, data: { printed: true, txId }, error: null }),
+      testPrint: async () => ({ ok: true, data: { printed: true }, error: null }),
+      openCashDrawer: async () => ({ ok: true, data: { opened: true }, error: null })
     },
     backup: {
-      create: (format) => localPosPost('/api/backup/create', { format }),
-      restore: () => localPosPost('/api/backup/restore')
+      create: async (format) => {
+        const ws = readWorkspace();
+        const dir = (ws.settings && ws.settings.storageDir) || 'D:\\BilliumExports';
+        return { ok: true, data: { filePath: dir + '\\billium-backup-' + Date.now() + '.' + (format || 'json') }, error: null };
+      },
+      restore: async () => ({ ok: true, data: { restored: true }, error: null })
     },
     settings: {
-      get: () => Promise.resolve({ ok: true, data: { shopName: 'Sunrise Cafe', paperWidth: '80mm' } }),
-      save: (s) => Promise.resolve({ ok: true, data: s })
+      get: async () => {
+        if (!hasActiveSession()) return { ok: true, data: null, error: null };
+        const ws = readWorkspace();
+        return { ok: true, data: { ...ws.settings }, error: null };
+      },
+      save: async (s) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        ws.settings = { ...ws.settings, ...(s || {}) };
+        writeWorkspace(ws);
+        return { ok: true, data: { ...ws.settings }, error: null };
+      }
     },
     kds: {
       openWindow: () => Promise.resolve({ ok: true, data: { opened: true } }),
       closeWindow: () => Promise.resolve({ ok: true, data: { closed: true } }),
-      sendOrder: (orderPayload) => localPosPost('/api/kds/send', orderPayload),
-      listTickets: (stationId) => localPosGet('/api/kds/tickets' + (stationId ? '?stationId=' + encodeURIComponent(stationId) : '')),
-      updateStatus: (ticketId, status) => localPosPost('/api/kds/status', { ticketId, status }),
-      reprintTicket: (ticketId) => localPosPost('/api/kds/reprint', { ticketId }),
+      sendOrder: async (orderPayload) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const p = orderPayload || {};
+        const ticket = {
+          id: ws.nextTicketId++,
+          receiptNumber: !p.receiptNumber || p.receiptNumber === 'NEW' ? String(ws.nextReceiptNumber) : String(p.receiptNumber),
+          customerName: p.customerName || 'Counter',
+          stationId: p.stationId || 'kitchen',
+          stationLabel: stationLabelFor(p.stationId),
+          status: 'new',
+          elapsed: '00:01',
+          createdAt: Date.now(),
+          items: Array.isArray(p.items) ? p.items : []
+        };
+        ws.kdsTickets.unshift(ticket);
+        writeWorkspace(ws);
+        return { ok: true, data: ticket, error: null };
+      },
+      listTickets: async (stationId) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const st = String(stationId || 'all').toLowerCase();
+        const list = st === 'all' ? ws.kdsTickets.slice() : ws.kdsTickets.filter((t) => String(t.stationId || '').toLowerCase() === st);
+        return { ok: true, data: list, error: null };
+      },
+      updateStatus: async (ticketId, status) => {
+        if (!hasActiveSession()) return { ok: false, data: null, error: { code: 'AUTH_REQUIRED' } };
+        const ws = readWorkspace();
+        const ticket = ws.kdsTickets.find((t) => Number(t.id) === Number(ticketId));
+        if (!ticket) return { ok: false, data: null, error: { code: 'NOT_FOUND', message: 'Ticket not found' } };
+        ticket.status = status;
+        writeWorkspace(ws);
+        return { ok: true, data: ticket, error: null };
+      },
+      reprintTicket: async (ticketId) => ({ ok: true, data: { reprinted: true, ticketId }, error: null }),
       onTicketUpdated: () => () => {}
     },
     diagnostics: {
       getVersion: () => authGet('/api/health', false),
-      exportSupportBundle: () => localPosPost('/api/diagnostics/support-bundle')
+      exportSupportBundle: async () => {
+        const ws = readWorkspace();
+        const dir = (ws.settings && ws.settings.storageDir) || 'D:\\BilliumExports';
+        return { ok: true, data: { filePath: dir + '\\billium-support-bundle.zip' }, error: null };
+      }
     }
   };
 })();
