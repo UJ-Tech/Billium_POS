@@ -11,8 +11,8 @@
   --surface: #ffffff;
   --surface-subtle: #f8fafc;
   --surface-muted: #eef2f6;
-  --sidebar-bg: #111827;
-  --sidebar-hover: #1f2937;
+  --sidebar-bg: #ffffff;
+  --sidebar-hover: #f1f5f9;
   --primary: #4f46e5;
   --primary-hover: #4338ca;
   --primary-soft: #eef2ff;
@@ -51,34 +51,37 @@ html, body {
   width: 224px;
   flex-shrink: 0;
   background: var(--sidebar-bg);
-  color: #e2e8f0;
+  color: var(--text-sec);
   display: flex;
   flex-direction: column;
   padding: 16px 12px;
-  border-right: 1px solid #1e293b;
+  border-right: 1px solid var(--border);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 6px 10px 16px;
-  border-bottom: 1px solid #1f2937;
+  border-bottom: 1px solid var(--border);
   margin-bottom: 14px;
 }
 .brand-logo {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #4f46e5, #6366f1);
+  background: #faf8f5;
+  border: 1px solid var(--border);
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 800;
-  color: #fff;
+  color: var(--primary);
   font-size: 17px;
+  overflow: hidden;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.05);
 }
-.brand-name { font-size: 16px; font-weight: 700; color: #fff; letter-spacing: -0.01em; }
-.brand-sub { font-size: 11px; color: #94a3b8; }
+.brand-name { font-size: 15.5px; font-weight: 700; color: var(--text); letter-spacing: -0.01em; }
+.brand-sub { font-size: 11px; color: var(--text-muted); }
 .nav-list { display: flex; flex-direction: column; gap: 4px; flex: 1; }
 .nav-item {
   display: flex;
@@ -86,21 +89,27 @@ html, body {
   gap: 10px;
   min-height: 44px;
   padding: 0 12px;
-  border-radius: 8px;
-  color: #cbd5e1;
+  border-radius: 10px;
+  color: var(--text-sec);
   text-decoration: none;
   font-weight: 500;
   cursor: pointer;
-  border: none;
+  border: 1px solid transparent;
   background: transparent;
   width: 100%;
   text-align: left;
   font-size: 14px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.nav-item:hover { background: var(--sidebar-hover); color: #fff; }
-.nav-item.active { background: var(--primary); color: #fff; font-weight: 600; }
+.nav-item:hover { background: var(--sidebar-hover); color: var(--text); }
+.nav-item.active {
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-color: #c7d2fe;
+  font-weight: 600;
+}
 .nav-footer {
-  border-top: 1px solid #1f2937;
+  border-top: 1px solid var(--border);
   padding-top: 12px;
   display: flex;
   flex-direction: column;
@@ -112,15 +121,16 @@ html, body {
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  border-radius: 8px;
-  background: #0f172a;
-  border: 1px solid #334155;
-  color: #f8fafc;
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
-.kds-launch-btn:hover { background: #1e293b; }
+.kds-launch-btn:hover { background: var(--primary-soft); border-color: #c7d2fe; color: var(--primary); }
 .main-col {
   flex: 1;
   display: flex;
@@ -222,7 +232,7 @@ html, body {
   <div class="app-frame">
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-logo">B</div>
+        <div class="brand-logo"><img src="../icon.ico" alt="Billium" style="width:24px;height:24px;object-fit:contain;"></div>
         <div>
           <div class="brand-name">Sunrise Cafe</div>
           <div class="brand-sub">Billium Desktop v1.0</div>

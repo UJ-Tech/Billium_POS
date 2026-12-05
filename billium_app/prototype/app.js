@@ -27,6 +27,8 @@
 
   let fitToWindow = true;
   let toastTimer = null;
+  let currentScreenId = null;
+  let previousScreenId = 'dashboard';
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -59,9 +61,9 @@
 
   function bindFrameInteractions(doc, screenId) {
     doc.addEventListener('click', (e) => {
-      if (screenId === 'dashboard' && e.target.closest('button, [data-route], .brand')) {
+      if (screenId === 'auth' && e.target.closest('#auth-close-btn')) {
         e.preventDefault();
-        loadScreen('auth');
+        loadScreen(previousScreenId || 'dashboard');
         return;
       }
       const routeBtn = e.target.closest('[data-route]');
@@ -80,6 +82,10 @@
 
   function loadScreen(screenId) {
     const screen = SCREENS.find(s => s.id === screenId) || SCREENS[2];
+    if (currentScreenId && currentScreenId !== screen.id) {
+      previousScreenId = currentScreenId;
+    }
+    currentScreenId = screen.id;
     renderNav(screen.id);
     titleEl.textContent = `${screen.num} — ${screen.title}`;
     folderEl.textContent = screen.folder;
@@ -119,6 +125,8 @@
   window.addEventListener('message', (e) => {
     if (e.data && e.data.type === 'billium:route' && e.data.route) {
       loadScreen(e.data.route);
+    } else if (e.data && e.data.type === 'billium:back') {
+      loadScreen(previousScreenId || 'dashboard');
     }
   });
 

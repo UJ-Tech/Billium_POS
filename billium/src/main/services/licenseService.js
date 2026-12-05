@@ -265,6 +265,7 @@ function createLicenseService(db) {
         return ok({ loggedOut: true });
       });
     },
+    isAuthenticated: () => Boolean(db.getState().currentSession),
     isTrialExpired: () => {
       const state = db.getState();
       const snap = syncLicenseState(state);

@@ -98,7 +98,7 @@
   const isDashboardPage =
     path.includes('02_dashboard_overview') || pageTitle.includes('Dashboard Overview');
 
-  const isWelcomePage = path.includes('01_welcome_activation') || pageTitle.includes('Welcome');
+  const isWelcomePage = path.includes('01_welcome_activation') || Boolean(document.getElementById('splash-stage'));
   const isAuthPage = path.includes('/auth/') || path.includes('\\auth\\') || pageTitle.includes('Login');
 
   function showSubscriptionGate(licData) {
@@ -145,12 +145,327 @@
     });
   }
 
-  // Sync topbar shop/mode pills & 5-day trial status from billium backend
+  let isAuthenticated = false;
+
+  function applyLicensePill(lic) {
+    if (!lic) return;
+    const modePill = document.querySelector('.topbar-right .pill-demo, .topbar-right .pill-ok, .topbar-right .pill-danger');
+    // Match specifically the license pill (not Shift #14 Open)
+    const pills = Array.from(document.querySelectorAll('.topbar-right .pill'));
+    const targetPill = pills.find(function (p) {
+      const t = p.textContent;
+      return t.includes('Demo') || t.includes('Trial') || t.includes('Licensed') || t.includes('Subscribed');
+    }) || modePill;
+    if (!targetPill) return;
+    if (lic.mode === 'licensed') {
+      targetPill.className = 'pill pill-ok';
+      targetPill.textContent = 'Subscribed (' + (lic.plan || 'Pro') + ')';
+    } else if (lic.expired || lic.mode === 'expired') {
+      targetPill.className = 'pill pill-danger';
+      targetPill.textContent = 'Trial Expired — Upgrade';
+    } else {
+      const days = lic.daysRemaining != null ? lic.daysRemaining : 5;
+      targetPill.className = 'pill pill-demo';
+      targetPill.textContent = '5-Day Trial • ' + days + 'd left';
+    }
+  }
+
+  function showAuthModal(onSuccess) {
+    if (isInIframe) return;
+    const existing = document.getElementById('billium-auth-modal');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'billium-auth-modal';
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,0.65);backdrop-filter:blur(4px);' +
+      'display:flex;align-items:center;justify-content:center;padding:24px;font-family:Inter,"Segoe UI",system-ui,sans-serif;';
+
+    overlay.innerHTML =
+      '<div style="position:relative;background:#fff;border:1px solid #e2e8f0;border-radius:16px;max-width:460px;width:100%;padding:28px;box-shadow:0 25px 60px rgba(15,23,42,0.28);">' +
+      '<button type="button" id="modal-auth-close" aria-label="Close sign in popup" title="Close" ' +
+      'style="position:absolute;top:14px;right:14px;width:34px;height:34px;border-radius:9px;border:1px solid #e2e8f0;background:#f8fafc;color:#475569;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;">' +
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>' +
+      '</button>' +
+      '<span class="pill pill-info" style="margin-bottom:10px;">Sign In Required to Save</span>' +
+      '<h2 style="font-size:20px;font-weight:800;color:#0f172a;margin-bottom:4px;">Sign in or start 5-day trial</h2>' +
+      '<p style="font-size:13px;color:#475569;margin-bottom:14px;">Your changes are preserved. Authenticate to sync this action with the Billium backend.</p>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#eef2f6;padding:4px;border-radius:10px;margin-bottom:14px;">' +
+      '<button type="button" id="m-tab-login" style="min-height:36px;border:none;border-radius:8px;background:#fff;color:#0f172a;font-weight:600;cursor:pointer;box-shadow:0 1px 4px rgba(15,23,42,0.08);">Log In</button>' +
+      '<button type="button" id="m-tab-signup" style="min-height:36px;border:none;border-radius:8px;background:transparent;color:#475569;font-weight:600;cursor:pointer;">Sign Up (5-Day Trial)</button>' +
+      '</div>' +
+      '<div id="m-auth-status" style="display:none;padding:9px 12px;border-radius:8px;font-size:12.5px;font-weight:600;margin-bottom:12px;"></div>' +
+      '<form id="m-form-login" style="display:grid;gap:11px;">' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Email or Operator ID</label>' +
+      '<input id="m-login-email" class="input" type="text" value="cashier@sunrisecafe.in" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Password / PIN</label>' +
+      '<input id="m-login-pw" class="input" type="password" value="1234" required></div>' +
+      '<button type="submit" class="btn btn-primary" style="width:100%;">Log In &amp; Continue</button>' +
+      '<div style="font-size:11.5px;color:#64748b;text-align:center;">Demo: cashier@sunrisecafe.in &nbsp;|&nbsp; PIN: 1234</div>' +
+      '</form>' +
+      '<form id="m-form-signup" style="display:none;gap:11px;">' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Full Name</label>' +
+      '<input id="m-su-name" class="input" type="text" placeholder="Aarav Mehta" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Email or Phone</label>' +
+      '<input id="m-su-email" class="input" type="text" placeholder="operator@sunrisecafe.in" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Role</label>' +
+      '<select id="m-su-role" class="select"><option value="cashier">Cashier</option><option value="manager">Store Manager</option><option value="kitchen">Kitchen Staff</option></select></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Password / PIN (min 4 chars)</label>' +
+      '<input id="m-su-pw" class="input" type="password" minlength="4" placeholder="Minimum 4 characters" required></div>' +
+      '<button type="submit" class="btn btn-success" style="width:100%;">Create Account &amp; Start 5-Day Trial</button>' +
+      '</form>' +
+      '</div>';
+
+    document.body.appendChild(overlay);
+
+    const closeBtn = document.getElementById('modal-auth-close');
+    const tabLogin = document.getElementById('m-tab-login');
+    const tabSignup = document.getElementById('m-tab-signup');
+    const formLogin = document.getElementById('m-form-login');
+    const formSignup = document.getElementById('m-form-signup');
+    const statusBox = document.getElementById('m-auth-status');
+
+    function setModalStatus(kind, msg) {
+      if (!msg) {
+        statusBox.style.display = 'none';
+        return;
+      }
+      statusBox.style.display = 'block';
+      if (kind === 'ok') {
+        statusBox.style.background = '#dcfce7';
+        statusBox.style.color = '#15803d';
+        statusBox.style.border = '1px solid #bbf7d0';
+      } else {
+        statusBox.style.background = '#fee2e2';
+        statusBox.style.color = '#b91c1c';
+        statusBox.style.border = '1px solid #fecaca';
+      }
+      statusBox.textContent = msg;
+    }
+
+    function setTab(mode) {
+      const isSu = mode === 'signup';
+      tabLogin.style.background = isSu ? 'transparent' : '#fff';
+      tabLogin.style.color = isSu ? '#475569' : '#0f172a';
+      tabLogin.style.boxShadow = isSu ? 'none' : '0 1px 4px rgba(15,23,42,0.08)';
+      tabSignup.style.background = isSu ? '#fff' : 'transparent';
+      tabSignup.style.color = isSu ? '#0f172a' : '#475569';
+      tabSignup.style.boxShadow = isSu ? '0 1px 4px rgba(15,23,42,0.08)' : 'none';
+      formLogin.style.display = isSu ? 'none' : 'grid';
+      formSignup.style.display = isSu ? 'grid' : 'none';
+      setModalStatus('', '');
+    }
+
+    tabLogin.addEventListener('click', function () { setTab('login'); });
+    tabSignup.addEventListener('click', function () { setTab('signup'); });
+
+    function closeModal() {
+      overlay.remove();
+      document.removeEventListener('keydown', onEsc);
+    }
+    function onEsc(ev) {
+      if (ev.key === 'Escape') closeModal();
+    }
+    document.addEventListener('keydown', onEsc);
+    closeBtn.addEventListener('click', closeModal);
+    overlay.addEventListener('click', function (ev) {
+      if (ev.target === overlay) closeModal();
+    });
+
+    function handleSuccess(lic, msg) {
+      isAuthenticated = true;
+      try { sessionStorage.setItem('billium_local_authed', '1'); } catch (_) {}
+      if (lic) applyLicensePill(lic);
+      syncAuthButtons();
+      setModalStatus('ok', msg);
+      setTimeout(function () {
+        closeModal();
+        if (lic && lic.expired) {
+          showSubscriptionGate(lic);
+        } else if (typeof onSuccess === 'function') {
+          onSuccess();
+        }
+      }, 350);
+    }
+
+    formLogin.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const email = document.getElementById('m-login-email').value;
+      const password = document.getElementById('m-login-pw').value;
+      if (!hasLiveBackend || !api || !api.auth) {
+        handleSuccess(null, 'Signed in (offline preview).');
+        return;
+      }
+      api.auth.login({ email: email, password: password }).then(function (res) {
+        if (!res || !res.ok) {
+          setModalStatus('err', (res && res.error && res.error.message) || 'Invalid credentials');
+          return;
+        }
+        handleSuccess(res.data && res.data.license, 'Signed in as ' + res.data.user.name);
+      });
+    });
+
+    formSignup.addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      const name = document.getElementById('m-su-name').value;
+      const email = document.getElementById('m-su-email').value;
+      const role = document.getElementById('m-su-role').value;
+      const password = document.getElementById('m-su-pw').value;
+      if (!hasLiveBackend || !api || !api.auth) {
+        handleSuccess(null, '5-day trial started (offline preview).');
+        return;
+      }
+      api.auth.signup({ name: name, email: email, role: role, password: password }).then(function (res) {
+        if (!res || !res.ok) {
+          setModalStatus('err', (res && res.error && res.error.message) || 'Signup failed');
+          return;
+        }
+        handleSuccess(res.data && res.data.license, 'Account created! 5-day free trial started.');
+      });
+    });
+  }
+
+  function withAuthGate(actionFn) {
+    if (isInIframe) return actionFn();
+    if (!hasLiveBackend || !api || !api.auth) {
+      let localAuthed = false;
+      try { localAuthed = sessionStorage.getItem('billium_local_authed') === '1'; } catch (_) {}
+      if (!localAuthed) {
+        showAuthModal(actionFn);
+        return Promise.resolve({ ok: false, gated: true });
+      }
+      return Promise.resolve(actionFn());
+    }
+
+    return api.auth.session().then(function (sess) {
+      const authed = Boolean(sess && sess.ok && sess.data && sess.data.authenticated);
+      isAuthenticated = authed;
+      const lic = sess && sess.ok && sess.data ? sess.data.license : null;
+      if (!authed) {
+        showAuthModal(actionFn);
+        return { ok: false, gated: true };
+      }
+      if (lic && (lic.expired || lic.mode === 'expired')) {
+        showSubscriptionGate(lic);
+        return { ok: false, gated: true };
+      }
+      return Promise.resolve(actionFn()).then(function (res) {
+        if (res && !res.ok && res.error) {
+          if (res.error.code === 'AUTH_REQUIRED') {
+            isAuthenticated = false;
+            syncAuthButtons();
+            showAuthModal(actionFn);
+          } else if (res.error.code === 'TRIAL_EXPIRED') {
+            showSubscriptionGate(lic);
+          }
+        }
+        return res;
+      });
+    });
+  }
+
+  function performLogout() {
+    const finish = function () {
+      isAuthenticated = false;
+      try { sessionStorage.removeItem('billium_local_authed'); } catch (_) {}
+      const gate = document.getElementById('billium-sub-gate');
+      if (gate) gate.remove();
+      syncAuthButtons();
+      if (hasLiveBackend && api && api.license) {
+        api.license.getStatus().then(function (r) {
+          if (r && r.ok && r.data) applyLicensePill(r.data);
+        }).catch(function () {});
+      }
+      showToast('Logged out successfully');
+    };
+    if (hasLiveBackend && api && api.auth && api.auth.logout) {
+      return api.auth.logout().then(finish).catch(finish);
+    }
+    finish();
+    return Promise.resolve();
+  }
+
+  function syncAuthButtons() {
+    document.querySelectorAll('.billium-auth-btn').forEach(function (btn) {
+      const isKds = btn.classList.contains('billium-auth-kds');
+      if (isAuthenticated) {
+        btn.title = 'Log Out';
+        btn.setAttribute('aria-label', 'Log Out');
+        if (isKds) {
+          btn.style.cssText = 'background:#3f1d24;color:#fecaca;border-color:#7f1d1d;';
+          btn.innerHTML = 'Log Out';
+        } else {
+          btn.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-weight:600;font-size:13px;cursor:pointer;transition:background .15s ease;';
+          btn.innerHTML =
+            '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg> <span>Log Out</span>';
+        }
+      } else {
+        btn.title = 'Sign In';
+        btn.setAttribute('aria-label', 'Sign In');
+        if (isKds) {
+          btn.style.cssText = 'background:#1e293b;color:#e2e8f0;border-color:#334155;';
+          btn.innerHTML = 'Sign In';
+        } else {
+          btn.style.cssText = 'display:flex;align-items:center;justify-content:center;gap:8px;min-height:42px;border-radius:10px;background:var(--primary-soft);border:1px solid #c7d2fe;color:var(--primary);font-weight:600;font-size:13px;cursor:pointer;transition:background .15s ease;';
+          btn.innerHTML =
+            '<svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg> <span>Sign In</span>';
+        }
+      }
+    });
+  }
+
+  function initAuthButtonUI() {
+    if (!hasLiveBackend) {
+      try { isAuthenticated = sessionStorage.getItem('billium_local_authed') === '1'; } catch (_) {}
+    }
+    const navFooter = document.querySelector('.sidebar .nav-footer');
+    if (navFooter && !navFooter.querySelector('.billium-auth-btn')) {
+      const authBtn = document.createElement('button');
+      authBtn.type = 'button';
+      authBtn.className = 'billium-auth-btn';
+      authBtn.addEventListener('click', function () {
+        if (isAuthenticated) {
+          performLogout();
+        } else {
+          showAuthModal();
+        }
+      });
+      navFooter.appendChild(authBtn);
+    }
+
+    const kdsActions = document.querySelector('.kds-top > div:last-child');
+    if (kdsActions && !kdsActions.querySelector('.billium-auth-btn')) {
+      const kdsAuthBtn = document.createElement('button');
+      kdsAuthBtn.type = 'button';
+      kdsAuthBtn.className = 'btn btn-sm btn-outline billium-auth-btn billium-auth-kds';
+      kdsAuthBtn.addEventListener('click', function () {
+        if (isAuthenticated) {
+          performLogout();
+        } else {
+          showAuthModal();
+        }
+      });
+      kdsActions.appendChild(kdsAuthBtn);
+    }
+
+    syncAuthButtons();
+  }
+
+  // Sync topbar shop/mode pills, auth status & 5-day trial status from billium backend
   if (hasLiveBackend && api.settings && api.license) {
-    Promise.all([api.settings.get(), api.license.getStatus()])
+    Promise.all([
+      api.settings.get(),
+      api.license.getStatus(),
+      api.auth && api.auth.session ? api.auth.session() : Promise.resolve(null)
+    ])
       .then(function (results) {
         const settingsRes = results[0];
         const licRes = results[1];
+        const sessRes = results[2];
+        if (sessRes && sessRes.ok && sessRes.data) {
+          isAuthenticated = Boolean(sessRes.data.authenticated);
+          syncAuthButtons();
+        }
         if (settingsRes && settingsRes.ok && settingsRes.data) {
           const brandName = document.querySelector('.brand-name');
           if (brandName && settingsRes.data.shopName) {
@@ -159,21 +474,8 @@
         }
         if (licRes && licRes.ok && licRes.data) {
           const lic = licRes.data;
-          const modePill = document.querySelector('.topbar-right .pill-demo');
-          if (modePill) {
-            if (lic.mode === 'licensed') {
-              modePill.className = 'pill pill-ok';
-              modePill.textContent = 'Subscribed (' + (lic.plan || 'Pro') + ')';
-            } else if (lic.expired || lic.mode === 'expired') {
-              modePill.className = 'pill pill-danger';
-              modePill.textContent = 'Trial Expired — Upgrade';
-            } else {
-              const days = lic.daysRemaining != null ? lic.daysRemaining : 5;
-              modePill.className = 'pill pill-demo';
-              modePill.textContent = '5-Day Trial • ' + days + 'd left';
-            }
-          }
-          if (lic.expired || lic.mode === 'expired') {
+          applyLicensePill(lic);
+          if (isAuthenticated && (lic.expired || lic.mode === 'expired')) {
             showSubscriptionGate(lic);
           }
         }
@@ -181,20 +483,8 @@
       .catch(function () {});
   }
 
-  // Click delegation for all [data-route], Dashboard auth gate, brand, and [data-action]
+  // Click delegation for all [data-route], brand, and [data-action]
   document.addEventListener('click', function (e) {
-    // On Dashboard, clicking any button always renders the Login / Sign Up page
-    if (isDashboardPage && !isInIframe) {
-      const dashBtn = e.target.closest('button, [data-route], .brand');
-      if (dashBtn) {
-        e.preventDefault();
-        const intended = dashBtn.dataset ? dashBtn.dataset.route : '';
-        const query = intended && ROUTES[intended] ? '?next=' + encodeURIComponent(intended) : '';
-        navigateTo('auth', query);
-        return;
-      }
-    }
-
     const routeEl = e.target.closest('[data-route]');
     if (routeEl) {
       if (!isInIframe) {
@@ -209,7 +499,7 @@
     const brandEl = e.target.closest('.brand');
     if (brandEl && !isInIframe) {
       e.preventDefault();
-      navigateTo('welcome');
+      navigateTo('dashboard');
       return;
     }
 
@@ -235,11 +525,90 @@
   const brandEl = document.querySelector('.brand');
   if (brandEl) {
     brandEl.style.cursor = 'pointer';
-    brandEl.title = isDashboardPage ? 'Sign In / Sign Up' : 'Return to Welcome & Activation';
+    brandEl.title = 'Go to Dashboard';
   }
 
+  function initSidebarTray() {
+    const sidebar = document.querySelector('.sidebar');
+    if (!sidebar) return;
+
+    if (!document.getElementById('billium-sidebar-tray-css')) {
+      const st = document.createElement('style');
+      st.id = 'billium-sidebar-tray-css';
+      st.textContent =
+        '.sidebar{transition:width .2s cubic-bezier(.4,0,.2,1),padding .2s ease;}' +
+        '.sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:6px;padding-bottom:14px;border-bottom:1px solid var(--border);margin-bottom:14px;}' +
+        '.sidebar-head .brand{padding:4px 6px;border-bottom:none;margin-bottom:0;min-width:0;flex:1;}' +
+        '.sidebar-head .brand-name,.sidebar-head .brand-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}' +
+        '.sidebar-tray-btn{width:32px;height:32px;flex-shrink:0;border-radius:8px;border:1px solid var(--border);background:var(--surface-subtle);color:var(--text-sec);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background .15s ease,color .15s ease,border-color .15s ease;}' +
+        '.sidebar-tray-btn:hover{background:var(--primary-soft);color:var(--primary);border-color:#c7d2fe;}' +
+        '.sidebar-tray-btn svg{transition:transform .2s ease;}' +
+        '.sidebar.is-collapsed{width:72px;padding:16px 10px;}' +
+        '.sidebar.is-collapsed .sidebar-head{flex-direction:column;align-items:center;gap:10px;padding-bottom:12px;}' +
+        '.sidebar.is-collapsed .brand{flex:none;justify-content:center;padding:2px;}' +
+        '.sidebar.is-collapsed .brand>div:last-child{display:none;}' +
+        '.sidebar.is-collapsed .sidebar-tray-btn svg{transform:rotate(180deg);}' +
+        '.sidebar.is-collapsed .nav-item{justify-content:center;padding:0;}' +
+        '.sidebar.is-collapsed .nav-item span{display:none;}' +
+        '.sidebar.is-collapsed .kds-launch-btn{padding:0;}' +
+        '.sidebar.is-collapsed .kds-launch-btn span{display:none;}' +
+        '.sidebar.is-collapsed .billium-auth-btn{padding:0;}' +
+        '.sidebar.is-collapsed .billium-auth-btn span{display:none;}';
+      document.head.appendChild(st);
+    }
+
+    const brand = sidebar.querySelector('.brand');
+    let head = sidebar.querySelector('.sidebar-head');
+    if (brand && !head) {
+      head = document.createElement('div');
+      head.className = 'sidebar-head';
+      sidebar.insertBefore(head, brand);
+      head.appendChild(brand);
+    }
+
+    let toggleBtn = sidebar.querySelector('.sidebar-tray-btn');
+    if (!toggleBtn) {
+      toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'sidebar-tray-btn';
+      toggleBtn.innerHTML =
+        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<polyline points="15 18 9 12 15 6"/><line x1="19" y1="6" x2="19" y2="18"/></svg>';
+      if (head) head.appendChild(toggleBtn);
+      else sidebar.insertBefore(toggleBtn, sidebar.firstChild);
+    }
+
+    sidebar.querySelectorAll('.nav-item').forEach(function (item) {
+      const label = item.querySelector('span');
+      if (label && !item.title) item.title = label.textContent.trim();
+    });
+    const kdsBtn = sidebar.querySelector('.kds-launch-btn');
+    if (kdsBtn && !kdsBtn.title) kdsBtn.title = 'Open KDS Window';
+
+    function setCollapsed(collapsed) {
+      sidebar.classList.toggle('is-collapsed', collapsed);
+      toggleBtn.setAttribute('aria-expanded', String(!collapsed));
+      toggleBtn.setAttribute('aria-label', collapsed ? 'Open sidebar tray' : 'Close sidebar tray');
+      toggleBtn.title = collapsed ? 'Open sidebar tray' : 'Close sidebar tray';
+      try { localStorage.setItem('billium_sidebar_collapsed', collapsed ? '1' : '0'); } catch (_) {}
+    }
+
+    let initialCollapsed = false;
+    try { initialCollapsed = localStorage.getItem('billium_sidebar_collapsed') === '1'; } catch (_) {}
+    setCollapsed(initialCollapsed);
+
+    toggleBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      e.stopPropagation();
+      setCollapsed(!sidebar.classList.contains('is-collapsed'));
+    });
+  }
+
+  initSidebarTray();
+  initAuthButtonUI();
+
   // Screen-specific wiring
-  if (path.includes('01_welcome_activation') || pageTitle.includes('Welcome')) {
+  if (isWelcomePage) {
     initWelcomePage();
   } else if (isDashboardPage) {
     initDashboardPage();
@@ -265,52 +634,30 @@
     initAuthPage();
   }
 
-  // 01. Welcome & Activation
+  // 01. Welcome Splash -> smooth fade-out -> 02_dashboard_overview
   function initWelcomePage() {
-    const copyBtn = Array.from(document.querySelectorAll('button')).find(
-      function (b) { return b.textContent.trim() === 'Copy'; }
-    );
-    const hwidSpan = document.querySelector('.fp-box .mono');
+    if (isInIframe) return;
+    const stage = document.getElementById('splash-stage');
+    let redirected = false;
 
-    if (hasLiveBackend && api.license) {
-      api.license.getStatus().then(function (res) {
-        if (res && res.ok && res.data && res.data.machineFingerprint && hwidSpan) {
-          hwidSpan.textContent = 'HWID: ' + res.data.machineFingerprint;
-        }
-      }).catch(function () {});
+    function goDashboard() {
+      if (redirected) return;
+      redirected = true;
+      if (stage) stage.classList.add('is-exiting');
+      setTimeout(function () {
+        navigateTo('dashboard');
+      }, 420);
     }
 
-    if (copyBtn) {
-      copyBtn.addEventListener('click', function () {
-        const text = (hwidSpan ? hwidSpan.textContent.replace('HWID:', '').trim() : 'COUNTER01-WIN32-X64-I5');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).catch(function () {});
-        }
-        showToast('Copied HWID: ' + text);
-      });
-    }
-
-    const demoBtn = document.querySelector('[data-route="pos"]');
-    if (demoBtn && !isInIframe && hasLiveBackend && api.license) {
-      demoBtn.dataset.billiumHandled = 'true';
-      demoBtn.addEventListener('click', function (e) {
+    if (stage) {
+      stage.dataset.billiumHandled = 'true';
+      stage.addEventListener('click', function (e) {
         e.preventDefault();
-        api.license.switchDemo().finally(function () {
-          navigateTo('pos');
-        });
+        goDashboard();
       });
     }
 
-    const activateBtn = document.querySelector('[data-route="dashboard"]');
-    if (activateBtn && !isInIframe && hasLiveBackend && api.license) {
-      activateBtn.dataset.billiumHandled = 'true';
-      activateBtn.addEventListener('click', function (e) {
-        e.preventDefault();
-        api.license.activateFile().finally(function () {
-          navigateTo('dashboard');
-        });
-      });
-    }
+    setTimeout(goDashboard, 2200);
   }
 
   // 02. Dashboard Overview (loads live KPIs; clicks still route to auth/code.html)
@@ -612,6 +959,82 @@
       bindMenuRows();
     }
 
+    const holdBtn = rightCard.querySelector('button.btn-soft[data-route="held-orders"]');
+    if (holdBtn && !isInIframe) {
+      holdBtn.dataset.billiumHandled = 'true';
+      holdBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        const payload = readCartPayload();
+        if (payload.items.length === 0) {
+          showToast('Cart is empty');
+          return;
+        }
+        withAuthGate(function () {
+          if (!hasLiveBackend || !api.order) {
+            navigateTo('held-orders');
+            return;
+          }
+          return api.order.hold(payload).then(function (res) {
+            if (res && res.ok) navigateTo('held-orders');
+            return res;
+          });
+        });
+      });
+    }
+
+    const sendKdsBtn = rightCard.querySelector('button[data-route="kds"]');
+    if (sendKdsBtn && !isInIframe) {
+      sendKdsBtn.dataset.billiumHandled = 'true';
+      sendKdsBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        const payload = readCartPayload();
+        withAuthGate(function () {
+          if (!hasLiveBackend || !api.kds) {
+            navigateTo('kds');
+            return;
+          }
+          return api.kds.sendOrder({
+            receiptNumber: 'NEW',
+            customerName: payload.customerName || 'Counter',
+            stationId: 'kitchen',
+            items: payload.items.map(function (it) {
+              return { name: it.quantity + 'x ' + it.name + ' (' + it.variantName + ')' };
+            })
+          }).then(function (res) {
+            if (res && res.ok) navigateTo('kds');
+            return res;
+          });
+        });
+      });
+    }
+
+    const checkoutBtn = rightCard.querySelector('button[data-route="receipt"]');
+    if (checkoutBtn && !isInIframe) {
+      checkoutBtn.dataset.billiumHandled = 'true';
+      checkoutBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        const payload = readCartPayload();
+        if (payload.items.length === 0) {
+          showToast('Add at least one item before checkout');
+          return;
+        }
+        withAuthGate(function () {
+          if (!hasLiveBackend || !api.order) {
+            navigateTo('receipt');
+            return;
+          }
+          return api.order.checkout(payload).then(function (res) {
+            if (res && res.ok && res.data) {
+              navigateTo('receipt', '?txId=' + encodeURIComponent(res.data.id));
+            } else if (res && res.error && res.error.code !== 'AUTH_REQUIRED' && res.error.code !== 'TRIAL_EXPIRED') {
+              showToast(res.error.message || 'Checkout failed');
+            }
+            return res;
+          });
+        });
+      });
+    }
+
     if (hasLiveBackend && api.order) {
       const heldCounterBtn = rightCard.querySelector('button.btn-success[data-route="held-orders"]');
       api.order.listHeld().then(function (res) {
@@ -623,71 +1046,19 @@
       const params = new URLSearchParams(window.location.search || '');
       const recallId = params.get('recall');
       if (recallId && cartContainer) {
-        api.order.recallHeld(recallId).then(function (res) {
-          if (!res || !res.ok || !res.data) return;
-          const order = res.data;
-          cartContainer.innerHTML = '';
-          if (customerInput) customerInput.value = order.customerName || '';
-          if (discountInput) discountInput.value = String(order.discountPercent || 0);
-          if (paymentSelect && order.paymentType) paymentSelect.value = order.paymentType;
-          (order.items || []).forEach(function (it) {
-            addCartLine(it.itemId, it.variantIndex, it.name, it.variantName, it.unitPrice, it.quantity);
-          });
-          showToast('Recalled order for ' + (order.customerName || 'customer'));
-        }).catch(function () {});
-      }
-
-      const holdBtn = rightCard.querySelector('button.btn-soft[data-route="held-orders"]');
-      if (holdBtn && !isInIframe) {
-        holdBtn.dataset.billiumHandled = 'true';
-        holdBtn.addEventListener('click', function (e) {
-          e.preventDefault();
-          const payload = readCartPayload();
-          if (payload.items.length === 0) {
-            showToast('Cart is empty');
-            return;
-          }
-          api.order.hold(payload).then(function () {
-            navigateTo('held-orders');
-          });
-        });
-      }
-
-      const sendKdsBtn = rightCard.querySelector('button[data-route="kds"]');
-      if (sendKdsBtn && !isInIframe && api.kds) {
-        sendKdsBtn.dataset.billiumHandled = 'true';
-        sendKdsBtn.addEventListener('click', function (e) {
-          e.preventDefault();
-          const payload = readCartPayload();
-          api.kds.sendOrder({
-            receiptNumber: 'NEW',
-            customerName: payload.customerName || 'Counter',
-            stationId: 'kitchen',
-            items: payload.items.map(function (it) {
-              return { name: it.quantity + 'x ' + it.name + ' (' + it.variantName + ')' };
-            })
-          }).then(function () {
-            navigateTo('kds');
-          });
-        });
-      }
-
-      const checkoutBtn = rightCard.querySelector('button[data-route="receipt"]');
-      if (checkoutBtn && !isInIframe) {
-        checkoutBtn.dataset.billiumHandled = 'true';
-        checkoutBtn.addEventListener('click', function (e) {
-          e.preventDefault();
-          const payload = readCartPayload();
-          if (payload.items.length === 0) {
-            showToast('Add at least one item before checkout');
-            return;
-          }
-          api.order.checkout(payload).then(function (res) {
-            if (res && res.ok && res.data) {
-              navigateTo('receipt', '?txId=' + encodeURIComponent(res.data.id));
-            } else {
-              showToast((res && res.error && res.error.message) || 'Checkout failed');
-            }
+        withAuthGate(function () {
+          return api.order.recallHeld(recallId).then(function (res) {
+            if (!res || !res.ok || !res.data) return res;
+            const order = res.data;
+            cartContainer.innerHTML = '';
+            if (customerInput) customerInput.value = order.customerName || '';
+            if (discountInput) discountInput.value = String(order.discountPercent || 0);
+            if (paymentSelect && order.paymentType) paymentSelect.value = order.paymentType;
+            (order.items || []).forEach(function (it) {
+              addCartLine(it.itemId, it.variantIndex, it.name, it.variantName, it.unitPrice, it.quantity);
+            });
+            showToast('Recalled order for ' + (order.customerName || 'customer'));
+            return res;
           });
         });
       }
@@ -703,12 +1074,20 @@
       document.querySelectorAll('button').forEach(function (btn) {
         if (btn.textContent.trim() === 'Discard') {
           btn.addEventListener('click', function () {
-            const orderCard = btn.closest('div[style*="border:1.5px"]');
-            if (orderCard) orderCard.remove();
-            if (heading) {
-              heading.textContent = 'Parked / Held Orders (' + document.querySelectorAll('div[style*="border:1.5px"]').length + ')';
-            }
-            showToast('Held order discarded');
+            withAuthGate(function () {
+              const orderCard = btn.closest('div[style*="border:1.5px"]');
+              if (orderCard) orderCard.remove();
+              if (heading) {
+                heading.textContent = 'Parked / Held Orders (' + document.querySelectorAll('div[style*="border:1.5px"]').length + ')';
+              }
+              showToast('Held order discarded');
+            });
+          });
+        } else if (btn.textContent.trim() === 'Recall Order' && !isInIframe) {
+          btn.dataset.billiumHandled = 'true';
+          btn.addEventListener('click', function (e) {
+            e.preventDefault();
+            withAuthGate(function () { navigateTo('pos'); });
           });
         }
       });
@@ -749,12 +1128,17 @@
         btn.addEventListener('click', function () {
           const card = btn.closest('[data-held-id]');
           const id = card ? card.dataset.heldId : '';
-          api.order.deleteHeld(id).then(function () {
-            if (card) card.remove();
-            if (heading) {
-              heading.textContent = 'Parked / Held Orders (' + grid.querySelectorAll('[data-held-id]').length + ')';
-            }
-            showToast('Held order discarded');
+          withAuthGate(function () {
+            return api.order.deleteHeld(id).then(function (res) {
+              if (res && res.ok) {
+                if (card) card.remove();
+                if (heading) {
+                  heading.textContent = 'Parked / Held Orders (' + grid.querySelectorAll('[data-held-id]').length + ')';
+                }
+                showToast('Held order discarded');
+              }
+              return res;
+            });
           });
         });
       });
@@ -763,7 +1147,9 @@
         btn.addEventListener('click', function () {
           const card = btn.closest('[data-held-id]');
           const id = card ? card.dataset.heldId : '';
-          navigateTo('pos', '?recall=' + encodeURIComponent(id));
+          withAuthGate(function () {
+            navigateTo('pos', '?recall=' + encodeURIComponent(id));
+          });
         });
       });
     }).catch(bindStaticDiscard);
@@ -816,15 +1202,32 @@
     );
     if (printBtn) {
       printBtn.addEventListener('click', function () {
-        if (hasLiveBackend && api.printer) api.printer.printReceipt(txId || 104);
-        showToast('Sending receipt to printer…');
-        if (!isInIframe) window.print();
+        withAuthGate(function () {
+          if (hasLiveBackend && api.printer) {
+            return api.printer.printReceipt(txId || 104).then(function (res) {
+              if (res && res.ok) {
+                showToast('Sending receipt to printer…');
+                if (!isInIframe) window.print();
+              }
+              return res;
+            });
+          }
+          showToast('Sending receipt to printer…');
+          if (!isInIframe) window.print();
+        });
       });
     }
     if (drawerBtn) {
       drawerBtn.addEventListener('click', function () {
-        if (hasLiveBackend && api.printer) api.printer.openCashDrawer();
-        showToast('Cash drawer pulse sent');
+        withAuthGate(function () {
+          if (hasLiveBackend && api.printer) {
+            return api.printer.openCashDrawer().then(function (res) {
+              if (res && res.ok) showToast('Cash drawer pulse sent');
+              return res;
+            });
+          }
+          showToast('Cash drawer pulse sent');
+        });
       });
     }
     document.addEventListener('keydown', function (e) {
@@ -842,124 +1245,322 @@
     const listCard = cards[0];
     const editor = cards[1];
     const editorHeading = editor.querySelector('h3');
-    let editingId = 1;
+    const nameInput = editor.querySelector(':scope > div:nth-of-type(1) input:not([type="number"])');
+    const indexInput = editor.querySelector(':scope > div:nth-of-type(1) input[type="number"]');
+    const catInput = editor.querySelector(':scope > div:nth-of-type(2) input');
+    const stationSelect = editor.querySelector(':scope > div:nth-of-type(2) select');
+    const addVariantBtn = Array.from(editor.querySelectorAll('button')).find(function (b) {
+      return b.textContent.includes('Add Another Variant');
+    });
 
-    function bindListButtons() {
-      listCard.querySelectorAll('button').forEach(function (btn) {
-        const txt = btn.textContent.trim();
-        if (txt === 'Edit') {
-          btn.addEventListener('click', function () {
-            const itemRow = btn.closest('[data-menu-id]') || btn.closest('div[style*="justify-content:space-between"]');
-            const strongs = itemRow ? itemRow.querySelectorAll('strong') : [];
-            const idx = strongs[0] ? strongs[0].textContent.trim() : '#1';
-            const name = strongs[1] ? strongs[1].textContent.trim() : 'Item';
-            editingId = itemRow && itemRow.dataset.menuId ? Number(itemRow.dataset.menuId) : null;
-            if (editorHeading) editorHeading.textContent = 'Edit Item (' + idx + ')';
-            const inputs = editor.querySelectorAll('input');
-            if (inputs[0]) inputs[0].value = name;
-            if (inputs[1]) inputs[1].value = idx.replace('#', '');
-            if (inputs[2] && itemRow && itemRow.dataset.category) inputs[2].value = itemRow.dataset.category;
-            showToast('Loaded ' + name + ' into editor');
+    // Build a clean dedicated container for variant rows right before "+ Add Another Variant"
+    const variantsListEl = document.createElement('div');
+    variantsListEl.id = 'menu-variants-list';
+    const existingVariantRows = Array.from(editor.querySelectorAll('div[style*="grid-template-columns:1.4fr 1fr auto"]'));
+    if (addVariantBtn && addVariantBtn.parentNode === editor) {
+      editor.insertBefore(variantsListEl, addVariantBtn);
+    }
+    existingVariantRows.forEach(function (r) { r.remove(); });
+
+    let editingId = 1;
+    let menuItems = [];
+
+    function parseStaticMenu() {
+      const parsed = [];
+      const catBlocks = Array.from(listCard.children).slice(1);
+      catBlocks.forEach(function (block) {
+        const catTitle = block.firstElementChild ? block.firstElementChild.textContent.trim() : 'General';
+        const rows = Array.from(block.children).slice(1);
+        rows.forEach(function (row, idx) {
+          const strongs = row.querySelectorAll('strong');
+          const orderNum = parseInt((strongs[0] ? strongs[0].textContent : '1').replace('#', ''), 10) || (idx + 1);
+          const itemName = strongs[1] ? strongs[1].textContent.trim() : 'Item';
+          const pillEl = row.querySelector('.pill');
+          const stationRaw = pillEl ? pillEl.textContent.replace(/kds/i, '').trim().toLowerCase() : 'kitchen';
+          const vText = row.querySelector('div[style*="font-size:12.5px"]') ? row.querySelector('div[style*="font-size:12.5px"]').textContent : '';
+          const variants = vText.split(',').map(function (part) {
+            const m = part.trim().match(/^(.+?)\s*\(₹\s*([\d.]+)\)$/);
+            if (m) return { name: m[1].trim(), price: parseFloat(m[2]) };
+            return null;
+          }).filter(Boolean);
+          parsed.push({
+            id: Number(row.dataset.menuId) || orderNum,
+            displayOrder: orderNum,
+            name: itemName,
+            category: catTitle,
+            kdsStationId: stationRaw.includes('beverage') ? 'beverages' : stationRaw.includes('grill') ? 'grill' : 'kitchen',
+            variants: variants.length ? variants : [{ name: 'Regular', price: 30 }]
           });
-        } else if (txt === 'Delete') {
-          btn.addEventListener('click', function () {
-            const itemRow = btn.closest('[data-menu-id]') || btn.closest('div[style*="justify-content:space-between"]');
-            const id = itemRow && itemRow.dataset.menuId ? Number(itemRow.dataset.menuId) : null;
-            if (hasLiveBackend && api.menu && id) {
-              api.menu.delete(id).then(function () {
-                if (itemRow) itemRow.remove();
-                showToast('Menu item deleted');
-              });
-            } else {
-              if (itemRow) itemRow.remove();
-              showToast('Menu item removed');
-            }
-          });
-        } else if (txt.includes('Add New Item')) {
-          btn.addEventListener('click', function () {
-            editingId = null;
-            if (editorHeading) editorHeading.textContent = 'New Menu Item';
-            const inputs = editor.querySelectorAll('input');
-            if (inputs[0]) inputs[0].value = '';
-            if (inputs[1]) inputs[1].value = '';
-            showToast('Ready to add a new menu item');
-          });
+        });
+      });
+      return parsed;
+    }
+
+    function setStationValue(stationId) {
+      if (!stationSelect) return;
+      const val = String(stationId || 'kitchen').toLowerCase();
+      Array.from(stationSelect.options).forEach(function (opt, idx) {
+        const t = opt.textContent.toLowerCase();
+        if ((val.includes('bev') && t.includes('bev')) ||
+            (val.includes('grill') && t.includes('grill')) ||
+            (val.includes('kitchen') && t.includes('kitchen'))) {
+          stationSelect.selectedIndex = idx;
         }
       });
     }
 
-    if (hasLiveBackend && api.menu) {
-      api.menu.list().then(function (res) {
-        if (!res || !res.ok || !Array.isArray(res.data)) return bindListButtons();
-        const headerRow = listCard.firstElementChild;
-        const grouped = new Map();
-        res.data.forEach(function (item) {
-          const cat = item.category || 'General';
-          if (!grouped.has(cat)) grouped.set(cat, []);
-          grouped.get(cat).push(item);
+    function renderVariantRows(variants) {
+      const list = Array.isArray(variants) && variants.length > 0 ? variants : [{ name: 'Regular', price: '' }];
+      variantsListEl.innerHTML = '';
+      list.forEach(function (v, idx) {
+        const row = document.createElement('div');
+        row.style.cssText = 'display:grid;grid-template-columns:1.4fr 1fr auto;gap:8px;margin-bottom:' + (idx === list.length - 1 ? '12px;' : '8px;');
+        row.innerHTML =
+          '<input class="input js-v-name" placeholder="Variant (e.g. Regular)" value="' + escapeHtml(v.name || '') + '">' +
+          '<input class="input tabular js-v-price" type="number" min="1" step="0.01" placeholder="Price (₹)" value="' + (v.price !== '' && v.price != null ? Number(v.price).toFixed(2) : '') + '">' +
+          '<button type="button" class="btn btn-outline js-v-remove" title="Remove variant" style="color:var(--danger);padding:0 12px;">&times;</button>';
+        row.querySelector('.js-v-remove').addEventListener('click', function () {
+          if (variantsListEl.children.length <= 1) {
+            showToast('At least 1 pricing variant is required');
+            return;
+          }
+          row.remove();
         });
-        const blocksHtml = Array.from(grouped.entries()).map(function (entry) {
-          const cat = entry[0];
-          const items = entry[1];
-          const rowsHtml = items.map(function (it, i) {
-            const vDesc = (it.variants || []).map(function (v) { return v.name + ' (' + formatRupees(v.price) + ')'; }).join(', ');
-            const borderStyle = i < items.length - 1 ? 'border-bottom:1px solid var(--border);' : '';
-            return '<div data-menu-id="' + it.id + '" data-category="' + escapeHtml(cat) + '" style="padding:12px 14px;' + borderStyle + 'display:flex;justify-content:space-between;align-items:center;">' +
-              '<div><div><strong class="mono" style="color:var(--primary);">#' + it.displayOrder + '</strong> &nbsp;<strong>' + escapeHtml(it.name) + '</strong> ' +
-              '<span class="pill pill-info" style="padding:2px 8px;font-size:11px;">' + escapeHtml(it.kdsStationId || 'kitchen') + ' KDS</span></div>' +
-              '<div style="font-size:12.5px;color:var(--text-sec);margin-top:2px;">' + escapeHtml(vDesc) + '</div></div>' +
-              '<div style="display:flex;gap:6px;"><button class="btn btn-sm btn-outline">Edit</button><button class="btn btn-sm btn-outline" style="color:var(--danger);">Delete</button></div></div>';
-          }).join('');
-          return '<div style="margin-bottom:14px;border:1px solid var(--border);border-radius:10px;overflow:hidden;">' +
-            '<div style="background:var(--surface-subtle);padding:10px 14px;font-weight:700;border-bottom:1px solid var(--border);">' + escapeHtml(cat) + '</div>' +
-            rowsHtml + '</div>';
+        variantsListEl.appendChild(row);
+      });
+    }
+
+    function loadItemIntoEditor(item) {
+      if (!item) return;
+      editingId = item.id;
+      if (editorHeading) editorHeading.textContent = 'Edit Item (#' + item.displayOrder + ')';
+      if (nameInput) nameInput.value = item.name || '';
+      if (indexInput) indexInput.value = String(item.displayOrder || '');
+      if (catInput) catInput.value = item.category || '';
+      setStationValue(item.kdsStationId);
+      renderVariantRows(item.variants);
+    }
+
+    function openNewItemEditor() {
+      editingId = null;
+      const maxOrder = menuItems.reduce(function (m, it) { return Math.max(m, Number(it.displayOrder) || 0); }, 0);
+      if (editorHeading) editorHeading.textContent = 'New Menu Item';
+      if (nameInput) {
+        nameInput.value = '';
+        nameInput.placeholder = 'e.g. Iced Latte';
+        nameInput.focus();
+      }
+      if (indexInput) indexInput.value = String(maxOrder + 1);
+      if (catInput) {
+        catInput.value = '';
+        catInput.placeholder = 'e.g. Beverages';
+      }
+      setStationValue('beverages');
+      renderVariantRows([{ name: 'Regular', price: '' }]);
+    }
+
+    function renderMenuList() {
+      const headerRow = listCard.firstElementChild;
+      const grouped = new Map();
+      const sorted = [...menuItems].sort(function (a, b) { return a.displayOrder - b.displayOrder; });
+      sorted.forEach(function (item) {
+        const cat = item.category || 'General';
+        if (!grouped.has(cat)) grouped.set(cat, []);
+        grouped.get(cat).push(item);
+      });
+
+      const blocksHtml = Array.from(grouped.entries()).map(function (entry) {
+        const cat = entry[0];
+        const items = entry[1];
+        const rowsHtml = items.map(function (it, i) {
+          const vDesc = (it.variants || []).map(function (v) { return v.name + ' (' + formatRupees(v.price) + ')'; }).join(', ');
+          const borderStyle = i < items.length - 1 ? 'border-bottom:1px solid var(--border);' : '';
+          const stationLabel = it.kdsStationId === 'beverages' ? 'Beverages KDS' : it.kdsStationId === 'grill' ? 'Grill KDS' : 'Kitchen KDS';
+          const pillCls = it.kdsStationId === 'beverages' ? 'pill-info' : 'pill-demo';
+          return '<div data-menu-id="' + it.id + '" style="padding:12px 14px;' + borderStyle + 'display:flex;justify-content:space-between;align-items:center;">' +
+            '<div><div><strong class="mono" style="color:var(--primary);">#' + it.displayOrder + '</strong> &nbsp;<strong>' + escapeHtml(it.name) + '</strong> ' +
+            '<span class="pill ' + pillCls + '" style="padding:2px 8px;font-size:11px;">' + escapeHtml(stationLabel) + '</span></div>' +
+            '<div style="font-size:12.5px;color:var(--text-sec);margin-top:2px;">' + escapeHtml(vDesc) + '</div></div>' +
+            '<div style="display:flex;gap:6px;"><button class="btn btn-sm btn-outline js-menu-edit">Edit</button><button class="btn btn-sm btn-outline js-menu-del" style="color:var(--danger);">Delete</button></div></div>';
         }).join('');
-        listCard.innerHTML = '';
-        if (headerRow) listCard.appendChild(headerRow);
-        listCard.insertAdjacentHTML('beforeend', blocksHtml);
-        bindListButtons();
-      }).catch(bindListButtons);
-    } else {
-      bindListButtons();
+        return '<div style="margin-bottom:14px;border:1px solid var(--border);border-radius:10px;overflow:hidden;">' +
+          '<div style="background:var(--surface-subtle);padding:10px 14px;font-weight:700;border-bottom:1px solid var(--border);">' + escapeHtml(cat) + '</div>' +
+          rowsHtml + '</div>';
+      }).join('');
+
+      listCard.innerHTML = '';
+      if (headerRow) listCard.appendChild(headerRow);
+      listCard.insertAdjacentHTML('beforeend', blocksHtml || '<div style="padding:20px;color:var(--text-muted);">No menu items yet. Click + Add New Item to create one.</div>');
+
+      listCard.querySelectorAll('.js-menu-edit').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const row = btn.closest('[data-menu-id]');
+          const id = row ? Number(row.dataset.menuId) : null;
+          const found = menuItems.find(function (m) { return Number(m.id) === id; });
+          if (found) {
+            loadItemIntoEditor(found);
+            showToast('Loaded ' + found.name + ' into editor');
+          }
+        });
+      });
+
+      listCard.querySelectorAll('.js-menu-del').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+          const row = btn.closest('[data-menu-id]');
+          const id = row ? Number(row.dataset.menuId) : null;
+          withAuthGate(function () {
+            const removeLocal = function () {
+              menuItems = menuItems.filter(function (m) { return Number(m.id) !== id; });
+              renderMenuList();
+              showToast('Menu item deleted');
+            };
+            if (hasLiveBackend && api.menu && id) {
+              return api.menu.delete(id).then(function (res) {
+                if (res && res.ok) removeLocal();
+                return res;
+              });
+            }
+            removeLocal();
+          });
+        });
+      });
+    }
+
+    const addNewBtn = Array.from(listCard.querySelectorAll('button')).find(function (b) {
+      return b.textContent.includes('Add New Item');
+    });
+    if (addNewBtn) {
+      addNewBtn.addEventListener('click', function () {
+        openNewItemEditor();
+        showToast('Ready to add a new menu item');
+      });
+    }
+
+    if (addVariantBtn) {
+      addVariantBtn.addEventListener('click', function () {
+        const current = Array.from(variantsListEl.children).map(function (r) {
+          return {
+            name: r.querySelector('.js-v-name').value,
+            price: r.querySelector('.js-v-price').value
+          };
+        });
+        current.push({ name: '', price: '' });
+        renderVariantRows(current);
+        const lastInput = variantsListEl.lastElementChild && variantsListEl.lastElementChild.querySelector('.js-v-name');
+        if (lastInput) lastInput.focus();
+      });
     }
 
     editor.querySelectorAll('button').forEach(function (btn) {
       const txt = btn.textContent.trim();
       if (txt === 'Save Menu Item') {
         btn.addEventListener('click', function () {
-          const inputs = editor.querySelectorAll('input');
-          const select = editor.querySelector('select');
-          const name = inputs[0] ? inputs[0].value.trim() : '';
-          const displayOrder = inputs[1] ? Number(inputs[1].value) : 1;
-          const category = inputs[2] ? inputs[2].value.trim() : 'General';
-          const vName = inputs[3] ? inputs[3].value.trim() : 'Regular';
-          const vPrice = inputs[4] ? Number(inputs[4].value) : 0;
-          if (!hasLiveBackend || !api.menu) {
-            showToast('Menu item saved');
+          const name = nameInput ? nameInput.value.trim() : '';
+          const displayOrder = indexInput ? parseInt(indexInput.value, 10) : 0;
+          const category = (catInput ? catInput.value.trim() : '') || 'General';
+          const stationText = stationSelect ? stationSelect.value.toLowerCase() : 'kitchen';
+          const kdsStationId = stationText.includes('bev') ? 'beverages' : stationText.includes('grill') ? 'grill' : 'kitchen';
+
+          const variants = Array.from(variantsListEl.children).map(function (r) {
+            return {
+              name: (r.querySelector('.js-v-name').value || '').trim() || 'Regular',
+              price: parseFloat(r.querySelector('.js-v-price').value)
+            };
+          });
+
+          if (!name) {
+            showToast('Item name is required');
+            if (nameInput) nameInput.focus();
             return;
           }
-          api.menu.save({
+          if (!Number.isInteger(displayOrder) || displayOrder < 1) {
+            showToast('Item index (#) must be a positive integer');
+            if (indexInput) indexInput.focus();
+            return;
+          }
+          if (variants.length === 0 || variants.some(function (v) { return Number.isNaN(v.price) || v.price <= 0; })) {
+            showToast('Every variant price must be greater than 0');
+            return;
+          }
+
+          const dup = menuItems.find(function (m) {
+            return Number(m.displayOrder) === displayOrder && Number(m.id) !== Number(editingId);
+          });
+          if (dup) {
+            showToast('Item index #' + displayOrder + ' is already used by ' + dup.name);
+            if (indexInput) indexInput.focus();
+            return;
+          }
+
+          const payload = {
             id: editingId,
             name: name,
             displayOrder: displayOrder,
             category: category,
-            kdsStationId: select ? select.value.toLowerCase() : 'kitchen',
-            variants: [{ name: vName || 'Regular', price: vPrice }]
-          }).then(function (res) {
-            if (res && res.ok) {
-              showToast('Menu item saved to billium store');
-              setTimeout(function () { window.location.reload(); }, 450);
-            } else {
-              showToast((res && res.error && res.error.message) || 'Validation error');
+            kdsStationId: kdsStationId,
+            variants: variants
+          };
+
+          withAuthGate(function () {
+            const applyLocalSave = function (savedItem) {
+              if (editingId != null) {
+                const idx = menuItems.findIndex(function (m) { return Number(m.id) === Number(editingId); });
+                if (idx !== -1) menuItems[idx] = savedItem;
+                else menuItems.push(savedItem);
+              } else {
+                menuItems.push(savedItem);
+              }
+              renderMenuList();
+              loadItemIntoEditor(savedItem);
+            };
+
+            if (hasLiveBackend && api.menu) {
+              return api.menu.save(payload).then(function (res) {
+                if (res && res.ok && res.data) {
+                  applyLocalSave(res.data);
+                  showToast('Menu item saved to billium store');
+                } else if (res && res.error && res.error.code !== 'AUTH_REQUIRED' && res.error.code !== 'TRIAL_EXPIRED') {
+                  showToast(res.error.message || 'Validation error');
+                }
+                return res;
+              });
             }
+
+            const localSaved = { ...payload, id: editingId || Date.now() };
+            applyLocalSave(localSaved);
+            showToast('Menu item saved');
           });
         });
       } else if (txt === 'Cancel') {
         btn.addEventListener('click', function () {
+          if (editingId != null) {
+            const current = menuItems.find(function (m) { return Number(m.id) === Number(editingId); });
+            if (current) loadItemIntoEditor(current);
+          } else if (menuItems.length > 0) {
+            loadItemIntoEditor(menuItems[0]);
+          }
           showToast('Edit cancelled');
         });
       }
     });
+
+    // Initial load from backend or static HTML fallback
+    menuItems = parseStaticMenu();
+    if (hasLiveBackend && api.menu) {
+      api.menu.list().then(function (res) {
+        if (res && res.ok && Array.isArray(res.data)) {
+          menuItems = res.data;
+        }
+        renderMenuList();
+        if (menuItems.length > 0) loadItemIntoEditor(menuItems[0]);
+      }).catch(function () {
+        renderMenuList();
+        if (menuItems.length > 0) loadItemIntoEditor(menuItems[0]);
+      });
+    } else {
+      renderMenuList();
+      if (menuItems.length > 0) loadItemIntoEditor(menuItems[0]);
+    }
   }
 
   // 07. Transaction History
@@ -976,26 +1577,32 @@
           btn.addEventListener('click', function () {
             const tr = btn.closest('tr');
             const id = tr && tr.dataset.txId ? Number(tr.dataset.txId) : null;
-            if (hasLiveBackend && api.transactions && id) {
-              api.transactions.delete(id).then(function () {
-                if (tr) tr.remove();
-                showToast('Receipt deleted from billium store');
-              });
-            } else {
+            withAuthGate(function () {
+              if (hasLiveBackend && api.transactions && id) {
+                return api.transactions.delete(id).then(function (res) {
+                  if (res && res.ok) {
+                    if (tr) tr.remove();
+                    showToast('Receipt deleted from billium store');
+                  }
+                  return res;
+                });
+              }
               if (tr) tr.remove();
               showToast('Receipt deleted from history');
-            }
+            });
           });
         } else if (txt.includes('Export')) {
           btn.addEventListener('click', function () {
-            if (hasLiveBackend && api.export) {
-              const format = txt.includes('Excel') ? 'excel' : 'pdf';
-              api.export.transactions({ dir: 'D:\\BilliumExports', format: format }).then(function (res) {
-                showToast('Exported: ' + (res && res.data ? res.data.filePath : txt));
-              });
-            } else {
+            withAuthGate(function () {
+              if (hasLiveBackend && api.export) {
+                const format = txt.includes('Excel') ? 'excel' : 'pdf';
+                return api.export.transactions({ dir: 'D:\\BilliumExports', format: format }).then(function (res) {
+                  if (res && res.ok) showToast('Exported: ' + (res.data ? res.data.filePath : txt));
+                  return res;
+                });
+              }
               showToast(txt + ' saved to D:\\BilliumExports\\');
-            }
+            });
           });
         }
       });
@@ -1075,14 +1682,16 @@
       const txt = btn.textContent.trim();
       if (txt.includes('Export')) {
         btn.addEventListener('click', function () {
-          if (hasLiveBackend && api.export) {
-            const format = txt.includes('CSV') ? 'csv' : 'pdf';
-            api.export.salesReport({ dir: 'D:\\BilliumExports', format: format }).then(function (res) {
-              showToast('Exported: ' + (res && res.data ? res.data.filePath : txt));
-            });
-          } else {
+          withAuthGate(function () {
+            if (hasLiveBackend && api.export) {
+              const format = txt.includes('CSV') ? 'csv' : 'pdf';
+              return api.export.salesReport({ dir: 'D:\\BilliumExports', format: format }).then(function (res) {
+                if (res && res.ok) showToast('Exported: ' + (res.data ? res.data.filePath : txt));
+                return res;
+              });
+            }
             showToast(txt + ' saved to D:\\BilliumExports\\');
-          }
+          });
         });
       }
     });
@@ -1108,36 +1717,49 @@
     document.querySelectorAll('.content button:not([data-route])').forEach(function (btn) {
       const txt = btn.textContent.trim();
       btn.addEventListener('click', function () {
-        if (!hasLiveBackend) {
-          showToast(txt + ' completed');
-          return;
-        }
-        if (txt === 'Save Settings' && api.settings) {
-          api.settings.save({
-            shopName: inputs[0] ? inputs[0].value : 'Sunrise Cafe',
-            shopContact: inputs[1] ? inputs[1].value : '',
-            gstNumber: inputs[2] ? inputs[2].value : '',
-            shopAddress: inputs[3] ? inputs[3].value : '',
-            storageDir: inputs[4] ? inputs[4].value : '',
-            printerName: selects[0] ? selects[0].value : '',
-            paperWidth: selects[1] ? selects[1].value : '80mm'
-          }).then(function () { showToast('Settings saved to billium backend'); });
-        } else if (txt === 'Run Test Print' && api.printer) {
-          api.printer.testPrint().then(function () { showToast('Test print dispatched'); });
-        } else if (txt === 'Browse' && api.export) {
-          api.export.pickDirectory().then(function (res) {
-            if (res && res.ok && res.data && inputs[4]) inputs[4].value = res.data;
-            showToast('Storage directory updated');
-          });
-        } else if (txt.includes('Backup Data') && api.backup) {
-          api.backup.create('json').then(function (res) {
-            showToast('Backup saved: ' + (res && res.data ? res.data.filePath : 'done'));
-          });
-        } else if (txt.includes('Restore Backup') && api.backup) {
-          api.backup.restore().then(function () { showToast('Backup restored'); });
-        } else {
-          showToast(txt + ' completed');
-        }
+        withAuthGate(function () {
+          if (!hasLiveBackend) {
+            showToast(txt + ' completed');
+            return;
+          }
+          if (txt === 'Save Settings' && api.settings) {
+            return api.settings.save({
+              shopName: inputs[0] ? inputs[0].value : 'Sunrise Cafe',
+              shopContact: inputs[1] ? inputs[1].value : '',
+              gstNumber: inputs[2] ? inputs[2].value : '',
+              shopAddress: inputs[3] ? inputs[3].value : '',
+              storageDir: inputs[4] ? inputs[4].value : '',
+              printerName: selects[0] ? selects[0].value : '',
+              paperWidth: selects[1] ? selects[1].value : '80mm'
+            }).then(function (res) {
+              if (res && res.ok) showToast('Settings saved to billium backend');
+              return res;
+            });
+          } else if (txt === 'Run Test Print' && api.printer) {
+            return api.printer.testPrint().then(function (res) {
+              if (res && res.ok) showToast('Test print dispatched');
+              return res;
+            });
+          } else if (txt === 'Browse' && api.export) {
+            return api.export.pickDirectory().then(function (res) {
+              if (res && res.ok && res.data && inputs[4]) inputs[4].value = res.data;
+              if (res && res.ok) showToast('Storage directory updated');
+              return res;
+            });
+          } else if (txt.includes('Backup Data') && api.backup) {
+            return api.backup.create('json').then(function (res) {
+              if (res && res.ok) showToast('Backup saved: ' + (res.data ? res.data.filePath : 'done'));
+              return res;
+            });
+          } else if (txt.includes('Restore Backup') && api.backup) {
+            return api.backup.restore().then(function (res) {
+              if (res && res.ok) showToast('Backup restored');
+              return res;
+            });
+          } else {
+            showToast(txt + ' completed');
+          }
+        });
       });
     });
   }
@@ -1146,13 +1768,15 @@
   function initHelpPage() {
     document.querySelectorAll('.content button:not([data-route])').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        if (hasLiveBackend && api.diagnostics) {
-          api.diagnostics.exportSupportBundle().then(function () {
-            showToast('Support bundle exported via billium diagnostics');
-          });
-        } else {
+        withAuthGate(function () {
+          if (hasLiveBackend && api.diagnostics) {
+            return api.diagnostics.exportSupportBundle().then(function (res) {
+              if (res && res.ok) showToast('Support bundle exported via billium diagnostics');
+              return res;
+            });
+          }
           showToast('Support bundle exported to D:\\BilliumExports\\');
-        }
+        });
       });
     });
   }
@@ -1185,29 +1809,60 @@
         card.querySelectorAll('.ticket-foot button').forEach(function (btn) {
           btn.addEventListener('click', function () {
             const txt = btn.textContent.trim();
-            if (txt === 'Acknowledge & Start') {
-              card.className = 'ticket warning';
-              if (badge) { badge.className = 'pill pill-demo tabular'; badge.textContent = 'PREPARING 00:01'; }
-              btn.className = 'btn btn-success';
-              btn.textContent = 'Mark Ready';
-              if (hasLiveBackend && api.kds && ticketId) api.kds.updateStatus(ticketId, 'preparing');
-              showToast('Ticket started in kitchen');
-            } else if (txt === 'Mark Ready') {
-              card.className = 'ticket ready';
-              if (badge) { badge.className = 'pill pill-ok tabular'; badge.textContent = 'READY NOW'; }
-              btn.className = 'btn btn-outline';
-              btn.style.cssText = 'flex:1;background:#1e293b;color:#fff;border-color:#334155;';
-              btn.textContent = 'Mark Served';
-              if (hasLiveBackend && api.kds && ticketId) api.kds.updateStatus(ticketId, 'ready');
-              showToast('Ticket marked READY');
-            } else if (txt === 'Mark Served') {
-              card.style.opacity = '0.45';
-              if (hasLiveBackend && api.kds && ticketId) api.kds.updateStatus(ticketId, 'served');
-              showToast('Ticket marked SERVED');
-            } else if (txt === 'Reprint') {
-              if (hasLiveBackend && api.kds && ticketId) api.kds.reprintTicket(ticketId);
-              showToast('Reprinting kitchen ticket…');
-            }
+            withAuthGate(function () {
+              if (txt === 'Acknowledge & Start') {
+                const applyStart = function () {
+                  card.className = 'ticket warning';
+                  if (badge) { badge.className = 'pill pill-demo tabular'; badge.textContent = 'PREPARING 00:01'; }
+                  btn.className = 'btn btn-success';
+                  btn.textContent = 'Mark Ready';
+                  showToast('Ticket started in kitchen');
+                };
+                if (hasLiveBackend && api.kds && ticketId) {
+                  return api.kds.updateStatus(ticketId, 'preparing').then(function (res) {
+                    if (res && res.ok) applyStart();
+                    return res;
+                  });
+                }
+                applyStart();
+              } else if (txt === 'Mark Ready') {
+                const applyReady = function () {
+                  card.className = 'ticket ready';
+                  if (badge) { badge.className = 'pill pill-ok tabular'; badge.textContent = 'READY NOW'; }
+                  btn.className = 'btn btn-outline';
+                  btn.style.cssText = 'flex:1;background:#1e293b;color:#fff;border-color:#334155;';
+                  btn.textContent = 'Mark Served';
+                  showToast('Ticket marked READY');
+                };
+                if (hasLiveBackend && api.kds && ticketId) {
+                  return api.kds.updateStatus(ticketId, 'ready').then(function (res) {
+                    if (res && res.ok) applyReady();
+                    return res;
+                  });
+                }
+                applyReady();
+              } else if (txt === 'Mark Served') {
+                const applyServed = function () {
+                  card.style.opacity = '0.45';
+                  showToast('Ticket marked SERVED');
+                };
+                if (hasLiveBackend && api.kds && ticketId) {
+                  return api.kds.updateStatus(ticketId, 'served').then(function (res) {
+                    if (res && res.ok) applyServed();
+                    return res;
+                  });
+                }
+                applyServed();
+              } else if (txt === 'Reprint') {
+                if (hasLiveBackend && api.kds && ticketId) {
+                  return api.kds.reprintTicket(ticketId).then(function (res) {
+                    if (res && res.ok) showToast('Reprinting kitchen ticket…');
+                    return res;
+                  });
+                }
+                showToast('Reprinting kitchen ticket…');
+              }
+            });
           });
         });
       });
@@ -1251,8 +1906,25 @@
     const statusEl = document.getElementById('auth-status');
     const connPill = document.getElementById('backend-conn-pill');
     const subPanel = document.getElementById('subscription-panel');
+    const closeBtn = document.getElementById('auth-close-btn');
     const switchToSignup = document.getElementById('switch-to-signup');
     const switchToLogin = document.getElementById('switch-to-login');
+
+    if (closeBtn) {
+      closeBtn.addEventListener('click', function () {
+        if (isInIframe) {
+          try {
+            window.parent.postMessage({ type: 'billium:back' }, '*');
+          } catch (_) {}
+          return;
+        }
+        if (window.history.length > 1 && document.referrer) {
+          window.history.back();
+        } else {
+          navigateTo('dashboard');
+        }
+      });
+    }
 
     if (!tabLogin || !tabSignup || !formLogin || !formSignup) return;
 

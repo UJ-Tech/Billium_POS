@@ -12,6 +12,9 @@
   },
   "author": "Ujjwalit Technologies Pvt Ltd",
   "license": "MIT",
+  "dependencies": {
+    "express": "^4.22.3"
+  },
   "devDependencies": {
     "electron": "^29.0.0"
   }

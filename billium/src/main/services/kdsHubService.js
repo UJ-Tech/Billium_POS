@@ -15,6 +15,7 @@ function getBrowserWindow() {
 
 function createKdsHubService(preloadPath, db) {
   let kdsWindow = null;
+  let baseUrl = null;
 
   const broadcast = (payload) => {
     const BrowserWindow = getBrowserWindow();
@@ -27,6 +28,9 @@ function createKdsHubService(preloadPath, db) {
   const getTickets = () => (db ? db.getState().kdsTickets : []);
 
   return {
+    setBaseUrl: (url) => {
+      baseUrl = url;
+    },
     openKdsWindow: async () => {
       const BrowserWindow = getBrowserWindow();
       if (!BrowserWindow) return ok({ opened: true, mode: 'web' });
@@ -38,10 +42,15 @@ function createKdsHubService(preloadPath, db) {
       kdsWindow = new BrowserWindow({
         width: 1366,
         height: 768,
+        icon: path.resolve(__dirname, '../../../../billium_app/icon.ico'),
         autoHideMenuBar: true,
         webPreferences: { preload: preloadPath, contextIsolation: true, nodeIntegration: false, sandbox: true }
       });
-      kdsWindow.loadFile(path.resolve(__dirname, '../../../../billium_app/11_kds_kitchen_display/code.html'));
+      if (baseUrl) {
+        kdsWindow.loadURL(`${baseUrl}/11_kds_kitchen_display/code.html`);
+      } else {
+        kdsWindow.loadFile(path.resolve(__dirname, '../../../../billium_app/11_kds_kitchen_display/code.html'));
+      }
       kdsWindow.on('closed', () => { kdsWindow = null; });
       return ok({ opened: true });
     },
