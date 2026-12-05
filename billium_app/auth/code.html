@@ -310,8 +310,8 @@ body {
         <p>When the 5-day trial expires, upgrade to Monthly, Yearly, or Lifetime PC Subscription to keep billing uninterrupted.</p>
       </div>
       <div class="info-box" id="demo-creds-hint">
-        <strong>Default Demo Account</strong>
-        <p>Email: <span style="font-family:Consolas,monospace;">cashier@sunrisecafe.in</span> &nbsp;|&nbsp; PIN: <span style="font-family:Consolas,monospace;">1234</span></p>
+        <strong>Account Requirements</strong>
+        <p>Use a valid email (e.g. <span style="font-family:Consolas,monospace;">you@gmail.com</span>) and a password with 8+ characters including a letter &amp; number.</p>
       </div>
 
       <div class="auth-footer-links">
@@ -330,12 +330,12 @@ body {
 
       <form id="form-login" class="form-stack">
         <div>
-          <label class="field-label" for="login-email">Email or Operator ID</label>
-          <input class="input" id="login-email" type="text" placeholder="cashier@sunrisecafe.in" value="cashier@sunrisecafe.in" required>
+          <label class="field-label" for="login-email">Email Address</label>
+          <input class="input" id="login-email" type="email" placeholder="you@gmail.com" required>
         </div>
         <div>
-          <label class="field-label" for="login-password">Password / PIN</label>
-          <input class="input" id="login-password" type="password" placeholder="Enter password or PIN" value="1234" required>
+          <label class="field-label" for="login-password">Password</label>
+          <input class="input" id="login-password" type="password" placeholder="Enter your password (8+ chars)" required>
         </div>
         <button type="submit" class="btn btn-primary">Log In &amp; Continue &rarr;</button>
         <div class="auth-note">
@@ -350,11 +350,11 @@ body {
         </div>
         <div>
           <label class="field-label" for="signup-name">Full Name</label>
-          <input class="input" id="signup-name" type="text" placeholder="Aarav Mehta" required>
+          <input class="input" id="signup-name" type="text" placeholder="Aarav Mehta" minlength="2" required>
         </div>
         <div>
-          <label class="field-label" for="signup-email">Email or Phone</label>
-          <input class="input" id="signup-email" type="text" placeholder="operator@sunrisecafe.in" required>
+          <label class="field-label" for="signup-email">Email Address</label>
+          <input class="input" id="signup-email" type="email" placeholder="you@gmail.com" required>
         </div>
         <div>
           <label class="field-label" for="signup-role">Role</label>
@@ -365,8 +365,8 @@ body {
           </select>
         </div>
         <div>
-          <label class="field-label" for="signup-password">Create Password / PIN (min 4 chars)</label>
-          <input class="input" id="signup-password" type="password" placeholder="Minimum 4 characters" minlength="4" required>
+          <label class="field-label" for="signup-password">Create Password (8+ chars, letter + number)</label>
+          <input class="input" id="signup-password" type="password" placeholder="e.g. Billium123" minlength="8" required>
         </div>
         <button type="submit" class="btn btn-success">Create Account &amp; Start 5-Day Trial &rarr;</button>
         <div class="auth-note">

@@ -7,6 +7,7 @@ const STATUS_BY_CODE = {
   INVALID_EMAIL: 400,
   WEAK_PASSWORD: 400,
   INVALID_RESET_TOKEN: 400,
+  INVALID_PLAN: 400,
   UNSUPPORTED_MAIL_PROVIDER: 422,
   USER_EXISTS: 409,
   INVALID_CREDENTIALS: 401,
@@ -42,7 +43,21 @@ function createAuthRouter({ auth, requireAuth, rateLimit }) {
   router.post(
     '/login',
     ...limited,
-    asyncRoute(async (req, res) => sendResult(res, await auth.login(req.body || {})))
+    asyncRoute(async (req, res) =>
+      sendResult(
+        res,
+        await auth.login(req.body || {}, {
+          ip: req.ip,
+          userAgent: req.get('user-agent') || null
+        })
+      )
+    )
+  );
+
+  router.post(
+    '/subscribe',
+    requireAuth,
+    asyncRoute(async (req, res) => sendResult(res, await auth.subscribe(req.user, req.body || {})))
   );
 
   router.get(
@@ -81,4 +96,4 @@ function createAuthRouter({ auth, requireAuth, rateLimit }) {
   return router;
 }
 
-module.exports = { createAuthRouter, STATUS_BY_CODE };
+module.exports = { createAuthRouter, STATUS_BY_CODE, sendResult };

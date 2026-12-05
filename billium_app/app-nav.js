@@ -73,6 +73,11 @@
       return;
     }
 
+    if (route === 'kds' && window.billiumDesktop && window.billiumDesktop.openKdsWindow && !window.location.pathname.includes('11_kds_kitchen_display')) {
+      window.billiumDesktop.openKdsWindow();
+      return;
+    }
+
     window.location.href = '../' + folder + '/code.html' + (query || '');
   }
 
@@ -198,22 +203,22 @@
       '</div>' +
       '<div id="m-auth-status" style="display:none;padding:9px 12px;border-radius:8px;font-size:12.5px;font-weight:600;margin-bottom:12px;"></div>' +
       '<form id="m-form-login" style="display:grid;gap:11px;">' +
-      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Email or Operator ID</label>' +
-      '<input id="m-login-email" class="input" type="text" value="cashier@sunrisecafe.in" required></div>' +
-      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Password / PIN</label>' +
-      '<input id="m-login-pw" class="input" type="password" value="1234" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Email Address</label>' +
+      '<input id="m-login-email" class="input" type="email" placeholder="you@gmail.com" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Password</label>' +
+      '<input id="m-login-pw" class="input" type="password" placeholder="Enter your password" required></div>' +
       '<button type="submit" class="btn btn-primary" style="width:100%;">Log In &amp; Continue</button>' +
-      '<div style="font-size:11.5px;color:#64748b;text-align:center;">Demo: cashier@sunrisecafe.in &nbsp;|&nbsp; PIN: 1234</div>' +
+      '<div style="font-size:11.5px;color:#64748b;text-align:center;">New here? Switch to Sign Up to start your 5-day trial.</div>' +
       '</form>' +
       '<form id="m-form-signup" style="display:none;gap:11px;">' +
       '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Full Name</label>' +
-      '<input id="m-su-name" class="input" type="text" placeholder="Aarav Mehta" required></div>' +
-      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Email or Phone</label>' +
-      '<input id="m-su-email" class="input" type="text" placeholder="operator@sunrisecafe.in" required></div>' +
+      '<input id="m-su-name" class="input" type="text" placeholder="Aarav Mehta" minlength="2" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Email Address</label>' +
+      '<input id="m-su-email" class="input" type="email" placeholder="you@gmail.com" required></div>' +
       '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Role</label>' +
       '<select id="m-su-role" class="select"><option value="cashier">Cashier</option><option value="manager">Store Manager</option><option value="kitchen">Kitchen Staff</option></select></div>' +
-      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Password / PIN (min 4 chars)</label>' +
-      '<input id="m-su-pw" class="input" type="password" minlength="4" placeholder="Minimum 4 characters" required></div>' +
+      '<div><label style="display:block;font-size:12px;font-weight:600;color:#475569;margin-bottom:4px;">Password (8+ chars, letter + number)</label>' +
+      '<input id="m-su-pw" class="input" type="password" minlength="8" placeholder="e.g. Billium123" required></div>' +
       '<button type="submit" class="btn btn-success" style="width:100%;">Create Account &amp; Start 5-Day Trial</button>' +
       '</form>' +
       '</div>';
@@ -1974,7 +1979,7 @@
       api.auth.session().then(function (res) {
         if (res && res.ok) {
           if (connPill) {
-            const storage = res.data && res.data.storage === 'mongodb' ? 'MongoDB' : 'Local Fallback';
+            const storage = res.data && res.data.storage === 'mongodb' ? 'MongoDB' : 'Local Store';
             connPill.className = res.data && res.data.storage === 'mongodb' ? 'pill pill-ok' : 'pill pill-warn';
             connPill.textContent = 'Connected (' + storage + ')';
           }
@@ -1983,7 +1988,7 @@
           }
         } else if (connPill) {
           connPill.className = 'pill pill-danger';
-          connPill.textContent = 'Backend Disconnected (run: cd billium && npm run web)';
+          connPill.textContent = 'Backend Disconnected (run: cd billium && npm run auth)';
         }
       });
     } else if (connPill) {

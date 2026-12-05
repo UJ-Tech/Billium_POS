@@ -8,7 +8,9 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test test/auth.test.js"
+    "desktop": "electron src/electron/main.js",
+    "electron": "electron src/electron/main.js",
+    "test": "node --test test/auth.test.js test/models.test.js"
   },
   "engines": {
     "node": ">=18"
@@ -19,6 +21,10 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "jsonwebtoken": "^9.0.2"
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.9.5"
+  },
+  "devDependencies": {
+    "electron": "^29.0.0"
   }
 }

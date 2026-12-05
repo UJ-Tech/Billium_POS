@@ -210,4 +210,46 @@ test('Billium auth server end-to-end', async (t) => {
     assert.equal(reuse.status, 400);
     assert.equal(reuse.json.error.code, 'INVALID_RESET_TOKEN');
   });
+
+  await t.test('signup sets 5-day trial and subscription plans compute exact timestamps', async () => {
+    const su = await api('/api/auth/signup', {
+      body: { name: 'Meera Patel', email: 'meera@gmail.com', password: 'Billium789' }
+    });
+    assert.equal(su.status, 201);
+    assert.equal(su.json.data.subscription.status, 'trial');
+    assert.equal(su.json.data.subscription.plan, 'trial-5-day');
+    assert.equal(su.json.data.subscription.daysRemaining, 5);
+
+    const userToken = su.json.data.token;
+
+    const plansRes = await api('/api/subscription/plans');
+    assert.equal(plansRes.status, 200);
+    assert.ok(plansRes.json.data.plans.some((p) => p.id === 'pro-monthly'));
+
+    const subMonthly = await api('/api/subscription/subscribe', {
+      token: userToken,
+      body: { plan: 'pro-monthly' }
+    });
+    assert.equal(subMonthly.status, 200);
+    assert.equal(subMonthly.json.data.subscription.status, 'active');
+    assert.equal(subMonthly.json.data.subscription.plan, 'pro-monthly');
+    assert.equal(subMonthly.json.data.subscription.daysRemaining, 30);
+
+    const startedMs = Date.parse(subMonthly.json.data.subscription.startedAt);
+    const expiresMs = Date.parse(subMonthly.json.data.subscription.expiresAt);
+    assert.ok(Math.abs(expiresMs - startedMs - 30 * DAY_MS) < 5000);
+
+    const statusRes = await api('/api/subscription/status', { token: userToken });
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusRes.json.data.subscription.plan, 'pro-monthly');
+    assert.ok(statusRes.json.data.history.length >= 2);
+  });
+
+  await t.test('serves billium_app frontend screens under /app', async () => {
+    const res = await fetch(base + '/app/auth/code.html');
+    const html = await res.text();
+    assert.equal(res.status, 200);
+    assert.ok(html.includes('../api-bridge.js'));
+    assert.ok(html.includes('../app-nav.js'));
+  });
 });

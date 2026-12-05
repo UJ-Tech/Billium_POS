@@ -11,7 +11,7 @@ class UserStore {
   constructor(dataDir) {
     this.dataDir = dataDir;
     this.filePath = path.join(dataDir, 'users.json');
-    this.state = { version: 1, users: [], updatedAt: null };
+    this.state = { version: 1, users: [], logins: [], subscriptions: [], updatedAt: null };
     this._queue = Promise.resolve();
   }
 
@@ -21,7 +21,13 @@ class UserStore {
       const raw = await fs.readFile(this.filePath, 'utf8');
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.users)) {
-        this.state = { version: 1, users: parsed.users, updatedAt: parsed.updatedAt || null };
+        this.state = {
+          version: 1,
+          users: parsed.users,
+          logins: Array.isArray(parsed.logins) ? parsed.logins : [],
+          subscriptions: Array.isArray(parsed.subscriptions) ? parsed.subscriptions : [],
+          updatedAt: parsed.updatedAt || null
+        };
       }
     } catch (err) {
       if (err.code !== 'ENOENT') throw err;
@@ -85,6 +91,31 @@ class UserStore {
       await this._persist();
       return clone(user);
     });
+  }
+
+  recordLogin(entry) {
+    return this.withLock(async () => {
+      const record = { id: crypto.randomUUID(), ...clone(entry) };
+      this.state.logins.unshift(record);
+      this.state.logins = this.state.logins.slice(0, 500);
+      this.state.updatedAt = new Date().toISOString();
+      await this._persist();
+      return clone(record);
+    });
+  }
+
+  createSubscriptionRecord(sub) {
+    return this.withLock(async () => {
+      const record = { id: crypto.randomUUID(), ...clone(sub) };
+      this.state.subscriptions.unshift(record);
+      this.state.updatedAt = new Date().toISOString();
+      await this._persist();
+      return clone(record);
+    });
+  }
+
+  listSubscriptions(userId) {
+    return clone(this.state.subscriptions.filter((s) => String(s.userId) === String(userId)));
   }
 
   static newId() {
