@@ -6,6 +6,7 @@ const { ok, fail } = require('../utils/response');
 const { validateEmail, normalizeEmail, detectMailProvider, listProviders } = require('../utils/email');
 const { validatePassword, hashPassword, verifyPassword } = require('../utils/password');
 const { signAccessToken, isoFromNow, DAY_MS } = require('../utils/jwt');
+const { computeLicense } = require('./licenseService');
 const { SUBSCRIPTION_PLANS, computeSubscriptionTimestamps } = require('../models');
 const { createRazorpayService } = require('./razorpayService');
 
@@ -45,7 +46,7 @@ function evaluateSubscription(user) {
   const trialStart = user && user.trialStartAt ? user.trialStartAt : user && user.createdAt;
   const trialExpMs = user && user.trialExpiresAt ? Date.parse(user.trialExpiresAt) : null;
   const remainingMs = Number.isFinite(trialExpMs) ? Math.max(0, trialExpMs - now) : 0;
-  const expired = Number.isFinite(trialExpMs) ? remainingMs <= 0 : false;
+  const expired = Number.isFinite(trialExpMs) ? remainingMs <= 0 : status === 'expired';
 
   return {
     status: expired ? 'expired' : 'trial',
@@ -79,13 +80,18 @@ function sanitizeUser(user) {
   };
 }
 
+/* Session payload consumed by the POS frontend: JWT plus the license shape
+   (trial/subscription entitlement) and the raw subscription summary. */
 function buildSession(user, jwtConfig) {
   const session = signAccessToken(user, jwtConfig);
+  const license = computeLicense(user);
   return {
     ...session,
     user: sanitizeUser(user),
-    subscription: evaluateSubscription(user),
-    createdAt: user.createdAt
+    createdAt: user.createdAt,
+    license,
+    expired: license.expired,
+    subscription: evaluateSubscription(user)
   };
 }
 
@@ -100,6 +106,8 @@ function validateDisplayName(name) {
 function createAuthService({ store, config, mailer, razorpay, onSessionChange }) {
   const gateway = razorpay || createRazorpayService({ config });
   async function register({ name, email, password, role = 'cashier' } = {}) {
+function createAuthService({ store, config, mailer }) {
+  async function register({ name, email, password, role: requestedRole } = {}) {
     const nameError = validateDisplayName(name);
     if (nameError) return fail('VALIDATION_ERROR', nameError);
 
@@ -120,6 +128,10 @@ function createAuthService({ store, config, mailer, razorpay, onSessionChange })
       return fail('USER_EXISTS', 'An account with this email already exists. Please log in.');
     }
 
+    const allowedRoles = ['cashier', 'manager', 'kitchen'];
+    const requested = String(requestedRole || '').trim().toLowerCase();
+    const role = allowedRoles.includes(requested) ? requested : 'cashier';
+
     const nowIso = new Date().toISOString();
     const trialDays = Number(config.trialDays || 5);
     const trialExpiresIso = isoFromNow(trialDays);
@@ -128,7 +140,7 @@ function createAuthService({ store, config, mailer, razorpay, onSessionChange })
       id: crypto.randomUUID(),
       name: String(name).trim(),
       email: emailCheck.normalized,
-      role: ['cashier', 'manager', 'kitchen'].includes(role) ? role : 'cashier',
+      role,
       emailProvider: {
         id: emailCheck.provider.id,
         label: emailCheck.provider.label,
@@ -297,6 +309,7 @@ function createAuthService({ store, config, mailer, razorpay, onSessionChange })
 
     return ok({
       user: sanitizeUser(updated),
+      license: computeLicense(updated),
       subscription: evaluateSubscription(updated),
       record: subscriptionRecord
     });
@@ -447,10 +460,10 @@ function createAuthService({ store, config, mailer, razorpay, onSessionChange })
 
   async function getSubscriptionStatus(user) {
     if (!user) return fail('UNAUTHENTICATED', 'Authentication required.');
-    const history = typeof store.listSubscriptions === 'function'
-      ? await store.listSubscriptions(user.id)
-      : [];
+    const history =
+      typeof store.listSubscriptions === 'function' ? await store.listSubscriptions(user.id) : [];
     return ok({
+      license: computeLicense(user),
       subscription: evaluateSubscription(user),
       history
     });

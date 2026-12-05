@@ -57,7 +57,7 @@ const config = {
   host: process.env.HOST || '127.0.0.1',
   dataDir: resolveDataDir(),
   mongoUrl: (process.env.MONGO_URL || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/billium').trim(),
-  useMongo: toBool(process.env.USE_MONGO, NODE_ENV !== 'test'),
+  useMongo: toBool(process.env.USE_MONGO, false),
   trialDays: toInt(process.env.TRIAL_DAYS, 5),
   corsOrigin: process.env.CORS_ORIGIN || '*',
   jwt: {

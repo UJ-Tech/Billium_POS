@@ -2,7 +2,7 @@
   "name": "billium-auth-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Billium Express backend focused on authentication: JWT sessions, mail-provider regex validation, 7-day tokens, forgot/reset password.",
+  "description": "Billium Express backend: JWT authentication plus the SQLite-backed POS billing store (menu, orders, receipts, reports, settings, KDS).",
   "main": "src/index.js",
   "type": "commonjs",
   "scripts": {
@@ -13,11 +13,12 @@
     "test": "node --test test/auth.test.js test/models.test.js"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "author": "Ujjwalit Technologies Pvt Ltd",
   "license": "MIT",
   "dependencies": {
+    "better-sqlite3": "^13.2.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

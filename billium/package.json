@@ -6,6 +6,7 @@
   "scripts": {
     "start": "npm --prefix server run desktop",
     "desktop": "npm --prefix server run desktop",
+    "web": "node server/src/index.js",
     "auth": "npm --prefix server run start",
     "auth:test": "npm --prefix server test",
     "lint": "node -e \"console.log('Add ESLint config for modular billium scaffold')\"",
