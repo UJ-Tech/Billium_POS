@@ -1104,7 +1104,7 @@
     function bindMenuRows() {
       leftCard.querySelectorAll('tbody tr').forEach(function (row) {
         const btns = row.querySelectorAll('button');
-        const qtySpan = row.querySelector('span.tabular');
+        const qtySpan = row.querySelector('td:nth-child(4) span.tabular');
         if (btns.length < 3 || !qtySpan) return;
         btns[0].addEventListener('click', function () {
           qtySpan.textContent = String(Math.max(1, (parseInt(qtySpan.textContent, 10) || 1) - 1));
