@@ -15,6 +15,22 @@ This is a **modular navigation, contract, and component scaffold**:
 
 > Note: The original working prototype remains runnable from the repository root (`../`).
 
+## Authentication server (`server/`)
+
+A standalone Express backend focused on authentication lives in [`server/`](server/README.md):
+
+- Email/password register, login, and protected session with **JWT** access tokens.
+- Client-side token store (`server/public/token-store.js`) that persists the token in `localStorage`.
+- **Mail-provider regex** validation (Gmail, Outlook, Yahoo, iCloud, Proton, and more).
+- **`createdAt` + 7-day** session and password-reset lifetimes; **forgot/reset password** with JWT revocation after a password change.
+
+```powershell
+npm run auth        # http://127.0.0.1:4310 (demo UI + API)
+npm run auth:test   # end-to-end auth tests
+```
+
+It is self-contained and does not change the Electron scaffold in `src/`.
+
 ## Project structure
 
 ```text
